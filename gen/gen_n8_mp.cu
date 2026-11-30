@@ -2,12 +2,25 @@
 
 #include "gen_stragglar_mp.h"
 
+#include <algorithm>
 #include <cassert>
+#include <cstdint>
 
 static __global__ void reduce_add_mp(float* dst, const float* src, size_t count) {
-  size_t i = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-  if (i < count) {
-    dst[i] += src[i];
+  size_t idx = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  size_t stride = static_cast<size_t>(gridDim.x) * blockDim.x;
+  if ((((uintptr_t)dst | (uintptr_t)src) & 15) == 0) {
+    size_t vec = count / 4;
+    float4* d4 = reinterpret_cast<float4*>(dst);
+    const float4* s4 = reinterpret_cast<const float4*>(src);
+    for (size_t i = idx; i < vec; i += stride) {
+      float4 a = d4[i], b = s4[i];
+      a.x += b.x; a.y += b.y; a.z += b.z; a.w += b.w;
+      d4[i] = a;
+    }
+    for (size_t i = vec * 4 + idx; i < count; i += stride) dst[i] += src[i];
+  } else {
+    for (size_t i = idx; i < count; i += stride) dst[i] += src[i];
   }
 }
 
@@ -17,7 +30,7 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
                                 const int* logicalToPhys, size_t chunkSize) {
   assert(numRanks == 8);
   assert(logicalRank >= 0 && logicalRank < 8);
-  int numBlocks = static_cast<int>((chunkSize + 128 - 1) / 128);
+  int numBlocks = static_cast<int>(std::min<size_t>((chunkSize + 255) / 256, 4096));
 
   // round 0
   switch (logicalRank) {
@@ -26,14 +39,14 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
       ncclSend(d_buffer + 0 * chunkSize, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 0 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 0 * chunkSize, d_tempbuf, chunkSize);
       break;
     case 7:
       ncclGroupStart();
       ncclSend(d_buffer + 0 * chunkSize, chunkSize, ncclFloat, logicalToPhys[0], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[0], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 0 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 0 * chunkSize, d_tempbuf, chunkSize);
       break;
     default:
       break;
@@ -51,7 +64,7 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
       ncclSend(d_buffer + 1 * chunkSize, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 1 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 1 * chunkSize, d_tempbuf, chunkSize);
       break;
     case 3:
       ncclGroupStart();
@@ -63,7 +76,7 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
       ncclSend(d_buffer + 1 * chunkSize, chunkSize, ncclFloat, logicalToPhys[1], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[1], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 1 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 1 * chunkSize, d_tempbuf, chunkSize);
       break;
     default:
       break;
@@ -86,7 +99,7 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
       ncclSend(d_buffer + 2 * chunkSize, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 2 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 2 * chunkSize, d_tempbuf, chunkSize);
       break;
     case 3:
       ncclGroupStart();
@@ -113,7 +126,7 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
       ncclSend(d_buffer + 2 * chunkSize, chunkSize, ncclFloat, logicalToPhys[2], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[2], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 2 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 2 * chunkSize, d_tempbuf, chunkSize);
       break;
     default:
       break;
@@ -144,7 +157,7 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
       ncclSend(d_buffer + 3 * chunkSize, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 3 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 3 * chunkSize, d_tempbuf, chunkSize);
       break;
     case 4:
       ncclGroupStart();
@@ -169,7 +182,7 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
       ncclSend(d_buffer + 3 * chunkSize, chunkSize, ncclFloat, logicalToPhys[3], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[3], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 3 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 3 * chunkSize, d_tempbuf, chunkSize);
       break;
     default:
       break;
@@ -206,7 +219,7 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
       ncclSend(d_buffer + 4 * chunkSize, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 4 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 4 * chunkSize, d_tempbuf, chunkSize);
       break;
     case 5:
       ncclGroupStart();
@@ -225,7 +238,7 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
       ncclSend(d_buffer + 4 * chunkSize, chunkSize, ncclFloat, logicalToPhys[4], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[4], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 4 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 4 * chunkSize, d_tempbuf, chunkSize);
       break;
     default:
       break;
@@ -268,7 +281,7 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
       ncclSend(d_buffer + 5 * chunkSize, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 5 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 5 * chunkSize, d_tempbuf, chunkSize);
       break;
     case 6:
       ncclGroupStart();
@@ -281,7 +294,7 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
       ncclSend(d_buffer + 5 * chunkSize, chunkSize, ncclFloat, logicalToPhys[5], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[5], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 5 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 5 * chunkSize, d_tempbuf, chunkSize);
       break;
     default:
       break;
@@ -330,14 +343,14 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
       ncclSend(d_buffer + 6 * chunkSize, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[7], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 6 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 6 * chunkSize, d_tempbuf, chunkSize);
       break;
     case 7:
       ncclGroupStart();
       ncclSend(d_buffer + 6 * chunkSize, chunkSize, ncclFloat, logicalToPhys[6], comm, stream);
       ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[6], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 128, 0, stream>>>(d_buffer + 6 * chunkSize, d_tempbuf, chunkSize);
+      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 6 * chunkSize, d_tempbuf, chunkSize);
       break;
     default:
       break;

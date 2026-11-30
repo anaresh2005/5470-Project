@@ -42,12 +42,25 @@ MP_HEADER = """\
 
 #include "gen_stragglar_mp.h"
 
+#include <algorithm>
 #include <cassert>
+#include <cstdint>
 
 static __global__ void reduce_add_mp(float* dst, const float* src, size_t count) {{
-  size_t i = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-  if (i < count) {{
-    dst[i] += src[i];
+  size_t idx = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  size_t stride = static_cast<size_t>(gridDim.x) * blockDim.x;
+  if ((((uintptr_t)dst | (uintptr_t)src) & 15) == 0) {{
+    size_t vec = count / 4;
+    float4* d4 = reinterpret_cast<float4*>(dst);
+    const float4* s4 = reinterpret_cast<const float4*>(src);
+    for (size_t i = idx; i < vec; i += stride) {{
+      float4 a = d4[i], b = s4[i];
+      a.x += b.x; a.y += b.y; a.z += b.z; a.w += b.w;
+      d4[i] = a;
+    }}
+    for (size_t i = vec * 4 + idx; i < count; i += stride) dst[i] += src[i];
+  }} else {{
+    for (size_t i = idx; i < count; i += stride) dst[i] += src[i];
   }}
 }}
 
@@ -57,7 +70,7 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
                                 const int* logicalToPhys, size_t chunkSize) {{
   assert(numRanks == {n});
   assert(logicalRank >= 0 && logicalRank < {n});
-  int numBlocks = static_cast<int>((chunkSize + 128 - 1) / 128);
+  int numBlocks = static_cast<int>(std::min<size_t>((chunkSize + 255) / 256, 4096));
 """
 
 
@@ -123,7 +136,7 @@ def gen_round_mp(i, ops):
         lines.append("      ncclGroupEnd();")
         for chunk in adds[r]:
             lines.append(
-                f"      reduce_add_mp<<<numBlocks, 128, 0, stream>>>({mp_chunk_ptr(chunk)}, d_tempbuf, chunkSize);"
+                f"      reduce_add_mp<<<numBlocks, 256, 0, stream>>>({mp_chunk_ptr(chunk)}, d_tempbuf, chunkSize);"
             )
         lines.append("      break;")
     lines.append("    default:")

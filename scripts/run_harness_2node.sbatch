@@ -23,6 +23,7 @@ DELAY=${4:-5}
 WARMUPS=${5:-5}
 SLOW_RANK=${6:-7}
 SEED=${7:-5470}
+TOPO=${8:-0}
 
 source scripts/env.sh
 
@@ -30,8 +31,8 @@ export MPICH_GPU_SUPPORT_ENABLED=0
 
 echo "commit: $(git rev-parse --short HEAD)"
 echo "job: $SLURM_JOB_ID on $SLURM_JOB_NODELIST"
-echo "args: bytes=$BYTES alg=$ALG iters=$ITERS delay=$DELAY warmups=$WARMUPS slow_rank=$SLOW_RANK seed=$SEED"
+echo "args: bytes=$BYTES alg=$ALG iters=$ITERS delay=$DELAY warmups=$WARMUPS slow_rank=$SLOW_RANK seed=$SEED topo=$TOPO"
 
 # Every process must see all 4 node GPUs; harness_mp8 binds each process to its closest GPU.
 srun --gpu-bind=none --cpu-bind=cores build/harness_mp8 \
-  "$BYTES" "$ALG" "$ITERS" "$DELAY" "$WARMUPS" "$SLOW_RANK" "$SEED"
+  "$BYTES" "$ALG" "$ITERS" "$DELAY" "$WARMUPS" "$SLOW_RANK" "$SEED" "$TOPO"

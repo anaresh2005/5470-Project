@@ -48,9 +48,9 @@ int main(int argc, char** argv) {
   MPI_Comm_rank(MPI_COMM_WORLD, &phys_rank);
   MPI_Comm_size(MPI_COMM_WORLD, &num_ranks);
   try {
-    if (argc < 5 || argc > 8) {
+    if (argc < 5 || argc > 9) {
       if (phys_rank == 0)
-        std::fprintf(stderr, "Usage: %s bytes all|nccl|generated iters delay_ms [warmups=5] [physical_straggler=n-1] [seed=5470]\n", argv[0]);
+        std::fprintf(stderr, "Usage: %s bytes all|nccl|generated iters delay_ms [warmups=5] [physical_straggler=n-1] [seed=5470] [topo=0]\n", argv[0]);
       MPI_Finalize(); return 2;
     }
     if (num_ranks < 2) throw std::runtime_error("need at least 2 MPI ranks");
@@ -62,19 +62,20 @@ int main(int argc, char** argv) {
     auto raw_warmups = argc > 5 ? parse_uint(argv[5], "warmups") : 5;
     auto raw_straggler = argc > 6 ? parse_uint(argv[6], "physical_straggler") : (unsigned long long)(num_ranks - 1);
     auto raw_seed = argc > 7 ? parse_uint(argv[7], "seed") : 5470;
+    auto raw_topo = argc > 8 ? parse_uint(argv[8], "topo") : 0;
     if (end != std::string(argv[4]).size() || !std::isfinite(delay) || delay < -1 || delay > 1000)
       throw std::runtime_error("delay_ms must be -1 or between 0 and 1000");
     if (delay < 0 && delay != -1) throw std::runtime_error("only -1 is a valid negative delay");
     if (delay == -1) delay = 0;
     if (!raw_bytes || raw_bytes % min_div || raw_bytes > size_t(INT_MAX) * 4 ||
         raw_iters < 1 || raw_iters > 100000 || raw_warmups > 10000 ||
-        raw_straggler >= (unsigned long long)num_ranks || raw_seed > UINT32_MAX)
-      throw std::runtime_error("invalid bytes/iters/warmups/straggler/seed (bytes must be divisible by 4*(n-1))");
+        raw_straggler >= (unsigned long long)num_ranks || raw_seed > UINT32_MAX || raw_topo > 1)
+      throw std::runtime_error("invalid bytes/iters/warmups/straggler/seed/topo (bytes must be divisible by 4*(n-1))");
     if (selected != "all" && selected != "nccl" && selected != "generated")
       throw std::runtime_error("unknown algorithm");
 
     const size_t bytes = raw_bytes, count = bytes / sizeof(float), chunk = count / size_t(num_ranks - 1);
-    const int iterations = raw_iters, warmups = raw_warmups, phys_straggler = raw_straggler;
+    const int iterations = raw_iters, warmups = raw_warmups, phys_straggler = raw_straggler, topo = raw_topo;
     const uint32_t seed = raw_seed;
 
     // Perlmutter numbers GPUs opposite CPU groups (GPU 3 is next to CPUs 0-15).
@@ -84,8 +85,20 @@ int main(int argc, char** argv) {
     MP_CUDA(cudaSetDevice(device));
 
     std::vector<int> logical_to_phys(num_ranks);
-    std::iota(logical_to_phys.begin(), logical_to_phys.end(), 0);
-    std::swap(logical_to_phys[phys_straggler], logical_to_phys[num_ranks - 1]);
+    if (topo && num_ranks == 8) {
+      // Optimal 2-node split for ir/n8.json: {0,2,3,6} on non-straggler node, {1,4,5,7} on straggler node
+      // (cuts cross-node transfers from 37 -> 21 and makes rounds 1, 7, 8 pure NVLink).
+      int s_node = phys_straggler / 4, o_node = 1 - s_node;
+      const int o_logical[4] = {0, 2, 3, 6}, s_logical[3] = {1, 4, 5};
+      for (int i = 0; i < 4; ++i) logical_to_phys[o_logical[i]] = o_node * 4 + i;
+      int k = 0;
+      for (int i = 0; i < 4; ++i)
+        if (s_node * 4 + i != phys_straggler) logical_to_phys[s_logical[k++]] = s_node * 4 + i;
+      logical_to_phys[7] = phys_straggler;
+    } else {
+      std::iota(logical_to_phys.begin(), logical_to_phys.end(), 0);
+      std::swap(logical_to_phys[phys_straggler], logical_to_phys[num_ranks - 1]);
+    }
     int logical_rank = int(std::find(logical_to_phys.begin(), logical_to_phys.end(), phys_rank) - logical_to_phys.begin());
     const bool is_straggler = (logical_rank == num_ranks - 1);
 
