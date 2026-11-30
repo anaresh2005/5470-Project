@@ -56,5 +56,19 @@ class ReportTests(unittest.TestCase):
         generated = next(r for r in summarize(rows) if r['algorithm'] == 'generated')
         self.assertEqual(generated['median_paired_speedup'], '')
 
+    def test_eight_gpu_mp_log(self):
+        lines = [
+            'CHECK,reference_cpu,PASS',
+            'RESULT,nccl,14680064,0,5.0,7,5470,5.5,0,PASS',
+            'RESULT,generated,14680064,0,5.0,7,5470,6.25,0,PASS',
+            'PASS: every sample on all 8 ranks matches ncclAllReduce',
+        ]
+        rows = self.read('\n'.join(lines))
+        self.assertEqual(rows[0]['ranks'], 8)
+        summary = summarize(rows)
+        gen = next(s for s in summary if s['algorithm'] == 'generated')
+        self.assertAlmostEqual(gen['post_delay_ms'], 1.25)
+        self.assertAlmostEqual(gen['median_paired_speedup'], 5.5 / 6.25)
+
 if __name__ == '__main__':
     unittest.main()

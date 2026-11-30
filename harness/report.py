@@ -2,12 +2,14 @@
 import argparse
 import csv
 import math
+import re
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
 FIELDS = ['kind', 'algorithm', 'bytes', 'iteration', 'delay_ms',
           'physical_straggler', 'seed', 'runtime_ms', 'max_abs_error', 'correct']
+PASS_RE = re.compile(r'^PASS: every sample on all (four|\d+) ranks matches ncclAllReduce$')
 
 
 def read_logs(paths):
@@ -15,10 +17,17 @@ def read_logs(paths):
     for path in paths:
         text = Path(path).read_text()
         lines = text.splitlines()
-        if 'PASS: every sample on all four ranks matches ncclAllReduce' not in lines:
+        ranks = None
+        for line in lines:
+            m = PASS_RE.match(line)
+            if m:
+                ranks = 4 if m.group(1) == 'four' else int(m.group(1))
+                break
+        if ranks is None:
             raise ValueError(f'{path}: missing completion marker (failed or incomplete job)')
         if 'CHECK,reference_cpu,PASS' not in lines or any(line.startswith('FAIL') for line in lines):
             raise ValueError(f'{path}: reference check missing or failure recorded')
+        min_div = 4 * (ranks - 1)
         seen = set()
         found = 0
         for line in lines:
@@ -36,12 +45,13 @@ def read_logs(paths):
                 row[key] = float(row[key])
                 if not math.isfinite(row[key]) or row[key] < 0:
                     raise ValueError(f'{path}: invalid {key}')
-            if row['runtime_ms'] <= 0 or row['bytes'] <= 0 or row['bytes'] % 12 or row['iteration'] < 0 or not 0 <= row['physical_straggler'] < 4:
+            if row['runtime_ms'] <= 0 or row['bytes'] <= 0 or row['bytes'] % min_div or row['iteration'] < 0 or not 0 <= row['physical_straggler'] < ranks:
                 raise ValueError(f'{path}: invalid sample')
             identity = tuple(row[key] for key in ('algorithm', 'bytes', 'iteration', 'delay_ms', 'physical_straggler', 'seed'))
             if identity in seen:
                 raise ValueError(f'{path}: duplicate sample')
             seen.add(identity)
+            row['ranks'] = ranks
             row['source'] = str(path)
             rows.append(row)
             found += 1
@@ -54,7 +64,7 @@ def summarize(rows):
     # Keep source file in the key: never pair timings from separate jobs.
     groups = defaultdict(list)
     for row in rows:
-        key = tuple(row[k] for k in ('source', 'bytes', 'delay_ms', 'physical_straggler', 'seed'))
+        key = tuple(row[k] for k in ('source', 'ranks', 'bytes', 'delay_ms', 'physical_straggler', 'seed'))
         groups[key].append(row)
     summaries = []
     for key, samples in sorted(groups.items()):
@@ -69,8 +79,11 @@ def summarize(rows):
             if alg != 'nccl' and reference and indices != set(reference):
                 raise ValueError(f'{key}: unmatched reference iterations for {alg}')
             times = [r['runtime_ms'] for r in values]
-            summaries.append(dict(zip(('source', 'bytes', 'delay_ms', 'physical_straggler', 'seed'), key),
-                                  algorithm=alg, samples=len(times), median_ms=median(times),
+            med = median(times)
+            delay_ms = key[3]
+            summaries.append(dict(zip(('source', 'ranks', 'bytes', 'delay_ms', 'physical_straggler', 'seed'), key),
+                                  algorithm=alg, samples=len(times), median_ms=med,
+                                  post_delay_ms=max(0.0, med - delay_ms),
                                   min_ms=min(times), max_ms=max(times),
                                   median_paired_speedup=(median(reference[r['iteration']] / r['runtime_ms'] for r in values)
                                                          if reference else ''),
@@ -86,8 +99,10 @@ def write_report(rows, out, plots=False):
             writer = csv.DictWriter(f, fieldnames=list(data[0]), lineterminator="\n")
             writer.writeheader(); writer.writerows(data)
     generated = [s for s in summaries if s['algorithm'] == 'generated']
-    panel = ['RESULTS — FOUR-GPU TEST HARNESS', '',
-             f'Validated {len(rows)} measured runs against NCCL AllReduce on all four ranks.',
+    rank_set = sorted({s['ranks'] for s in summaries})
+    rank_label = '/'.join(str(r) for r in rank_set)
+    panel = [f'RESULTS — {rank_label}-GPU TEST HARNESS', '',
+             f'Validated {len(rows)} measured runs against NCCL AllReduce across {rank_label} ranks.',
              'The NCCL reference also passed an independent CPU sum check.',
              'Inputs vary by GPU and element; buffers reset before every run.',
              'Timing includes injected delay, ReduceScatter, communication, and synchronization.',
@@ -96,13 +111,12 @@ def write_report(rows, out, plots=False):
     for s in generated:
         speedup = s['median_paired_speedup']
         ratio = f'{speedup:.3f}x' if speedup != '' else 'not measured (no timed NCCL baseline)'
-        panel.append(f"  {s['bytes']} bytes/GPU; nominal delay {s['delay_ms']:g} ms; slow GPU {s['physical_straggler']}: "
-                     f"{s['median_ms']:.3f} ms, speedup {ratio}, {s['samples']} samples.")
+        panel.append(f"  {s['ranks']} GPUs | {s['bytes']} bytes/GPU; nominal delay {s['delay_ms']:g} ms; slow GPU {s['physical_straggler']}: "
+                     f"{s['median_ms']:.3f} ms (post-delay {s['post_delay_ms']:.3f} ms), speedup {ratio}, {s['samples']} samples.")
     if not generated:
         panel.append('  Generated GPU program not measured in these logs.')
     panel.extend(['', 'Above 1x means faster than NCCL; below 1x means slower.',
-                  'Host-observed latency includes launch overhead. Delays are clock-based and nominal.',
-                  'Single-node results do not establish two-node performance or correctness.'])
+                  'Host-observed latency includes launch overhead. Delays are clock-based and nominal.'])
     (out / 'poster_results.txt').write_text('\n'.join(panel) + '\n')
     if plots:
         import matplotlib
@@ -110,8 +124,8 @@ def write_report(rows, out, plots=False):
         import matplotlib.pyplot as plt
         datasets = defaultdict(list)
         for s in summaries:
-            datasets[(s['bytes'], s['physical_straggler'], s['seed'])].append(s)
-        for (size, gpu, seed), samples in datasets.items():
+            datasets[(s['ranks'], s['bytes'], s['physical_straggler'], s['seed'])].append(s)
+        for (ranks, size, gpu, seed), samples in datasets.items():
             fig, axes = plt.subplots(1, 2, figsize=(10, 4), constrained_layout=True)
             for algorithm in ('nccl', 'handwritten', 'generated'):
                 color = {'nccl': '#3366AA', 'handwritten': '#DD8833', 'generated': '#087F8C'}[algorithm]
@@ -132,9 +146,29 @@ def write_report(rows, out, plots=False):
             for ax in axes:
                 ax.set_xlabel('Nominal injected delay (ms)'); ax.grid(alpha=.2)
                 if ax.get_legend_handles_labels()[0]: ax.legend()
-            fig.suptitle(f'4 GPUs | {size / 2**20:g} MiB per GPU | slow GPU {gpu}')
+            fig.suptitle(f'{ranks} GPUs | {size / 2**20:g} MiB per GPU | slow GPU {gpu}')
+            prefix = '' if ranks == 4 else f'n{ranks}-'
             for ext in ('png', 'pdf'):
-                fig.savefig(out / f'b{size}-g{gpu}-s{seed}.{ext}', dpi=180)
+                fig.savefig(out / f'{prefix}b{size}-g{gpu}-s{seed}.{ext}', dpi=180)
+            plt.close(fig)
+        # Summary plot: post-delay finish time vs. buffer size per (ranks, delay) for default straggler.
+        by_rd = defaultdict(list)
+        for s in summaries:
+            if s['physical_straggler'] == s['ranks'] - 1 and s['algorithm'] in ('nccl', 'generated'):
+                by_rd[(s['ranks'], s['delay_ms'])].append(s)
+        multi_size = {k: v for k, v in by_rd.items() if len({s['bytes'] for s in v}) > 1}
+        if multi_size:
+            keys = sorted(multi_size)
+            fig, axes = plt.subplots(1, len(keys), figsize=(4.5 * len(keys), 3.8), constrained_layout=True, squeeze=False)
+            for ax, (ranks, delay_ms) in zip(axes[0], keys):
+                for alg, color in (('nccl', '#3366AA'), ('generated', '#087F8C')):
+                    vals = sorted([s for s in multi_size[(ranks, delay_ms)] if s['algorithm'] == alg], key=lambda s: s['bytes'])
+                    if vals:
+                        ax.plot([s['bytes'] / 2**20 for s in vals], [s['post_delay_ms'] for s in vals], marker='o', color=color, label=alg)
+                ax.set_xscale('log'); ax.set_xlabel('Buffer per GPU (MiB)'); ax.set_ylabel('Post-delay finish time (ms)')
+                ax.set_title(f'{ranks} GPUs | {delay_ms:g} ms delay'); ax.grid(alpha=.2); ax.legend()
+            for ext in ('png', 'pdf'):
+                fig.savefig(out / f'scaling_post_delay.{ext}', dpi=180)
             plt.close(fig)
     return summaries
 
