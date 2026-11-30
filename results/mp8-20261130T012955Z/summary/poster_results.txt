@@ -1,0 +1,44 @@
+RESULTS — 8-GPU TEST HARNESS
+
+Validated 640 measured runs against NCCL AllReduce across 8 ranks.
+The NCCL reference also passed an independent CPU sum check.
+Inputs vary by GPU and element; buffers reset before every run.
+Timing includes injected delay, ReduceScatter, communication, and synchronization.
+Initialization and result checking are outside the timed region.
+
+Generated program (median of paired NCCL / generated runtime ratios):
+  8 GPUs | 11010048 bytes/GPU; nominal delay 0 ms; slow GPU 0: 1.765 ms (post-delay 1.765 ms), speedup 0.460x, 10 samples.
+  8 GPUs | 11010048 bytes/GPU; nominal delay 0 ms; slow GPU 7: 1.744 ms (post-delay 1.744 ms), speedup 0.329x, 10 samples.
+  8 GPUs | 11010048 bytes/GPU; nominal delay 1 ms; slow GPU 0: 2.084 ms (post-delay 1.084 ms), speedup 0.709x, 10 samples.
+  8 GPUs | 11010048 bytes/GPU; nominal delay 1 ms; slow GPU 7: 2.115 ms (post-delay 1.115 ms), speedup 0.700x, 10 samples.
+  8 GPUs | 11010048 bytes/GPU; nominal delay 20 ms; slow GPU 0: 21.078 ms (post-delay 1.078 ms), speedup 0.977x, 10 samples.
+  8 GPUs | 11010048 bytes/GPU; nominal delay 20 ms; slow GPU 7: 21.104 ms (post-delay 1.104 ms), speedup 0.976x, 10 samples.
+  8 GPUs | 11010048 bytes/GPU; nominal delay 5 ms; slow GPU 0: 6.073 ms (post-delay 1.073 ms), speedup 0.905x, 10 samples.
+  8 GPUs | 11010048 bytes/GPU; nominal delay 5 ms; slow GPU 7: 6.027 ms (post-delay 1.027 ms), speedup 0.912x, 10 samples.
+  8 GPUs | 176160768 bytes/GPU; nominal delay 0 ms; slow GPU 0: 16.324 ms (post-delay 16.324 ms), speedup 0.306x, 10 samples.
+  8 GPUs | 176160768 bytes/GPU; nominal delay 0 ms; slow GPU 7: 16.097 ms (post-delay 16.097 ms), speedup 0.291x, 10 samples.
+  8 GPUs | 176160768 bytes/GPU; nominal delay 1 ms; slow GPU 0: 16.255 ms (post-delay 15.255 ms), speedup 0.321x, 10 samples.
+  8 GPUs | 176160768 bytes/GPU; nominal delay 1 ms; slow GPU 7: 16.116 ms (post-delay 15.116 ms), speedup 0.315x, 10 samples.
+  8 GPUs | 176160768 bytes/GPU; nominal delay 20 ms; slow GPU 0: 31.876 ms (post-delay 11.876 ms), speedup 0.753x, 10 samples.
+  8 GPUs | 176160768 bytes/GPU; nominal delay 20 ms; slow GPU 7: 31.845 ms (post-delay 11.845 ms), speedup 0.753x, 10 samples.
+  8 GPUs | 176160768 bytes/GPU; nominal delay 5 ms; slow GPU 0: 17.038 ms (post-delay 12.038 ms), speedup 0.533x, 10 samples.
+  8 GPUs | 176160768 bytes/GPU; nominal delay 5 ms; slow GPU 7: 17.130 ms (post-delay 12.130 ms), speedup 0.520x, 10 samples.
+  8 GPUs | 44040192 bytes/GPU; nominal delay 0 ms; slow GPU 0: 4.796 ms (post-delay 4.796 ms), speedup 0.300x, 10 samples.
+  8 GPUs | 44040192 bytes/GPU; nominal delay 0 ms; slow GPU 7: 4.569 ms (post-delay 4.569 ms), speedup 0.328x, 10 samples.
+  8 GPUs | 44040192 bytes/GPU; nominal delay 1 ms; slow GPU 0: 4.540 ms (post-delay 3.540 ms), speedup 0.443x, 10 samples.
+  8 GPUs | 44040192 bytes/GPU; nominal delay 1 ms; slow GPU 7: 4.561 ms (post-delay 3.561 ms), speedup 0.455x, 10 samples.
+  8 GPUs | 44040192 bytes/GPU; nominal delay 20 ms; slow GPU 0: 23.278 ms (post-delay 3.278 ms), speedup 0.908x, 10 samples.
+  8 GPUs | 44040192 bytes/GPU; nominal delay 20 ms; slow GPU 7: 23.240 ms (post-delay 3.240 ms), speedup 0.908x, 10 samples.
+  8 GPUs | 44040192 bytes/GPU; nominal delay 5 ms; slow GPU 0: 8.342 ms (post-delay 3.342 ms), speedup 0.732x, 10 samples.
+  8 GPUs | 44040192 bytes/GPU; nominal delay 5 ms; slow GPU 7: 8.220 ms (post-delay 3.220 ms), speedup 0.749x, 10 samples.
+  8 GPUs | 86016 bytes/GPU; nominal delay 0 ms; slow GPU 0: 0.408 ms (post-delay 0.408 ms), speedup 0.157x, 10 samples.
+  8 GPUs | 86016 bytes/GPU; nominal delay 0 ms; slow GPU 7: 0.401 ms (post-delay 0.401 ms), speedup 0.150x, 10 samples.
+  8 GPUs | 86016 bytes/GPU; nominal delay 1 ms; slow GPU 0: 1.328 ms (post-delay 0.328 ms), speedup 0.791x, 10 samples.
+  8 GPUs | 86016 bytes/GPU; nominal delay 1 ms; slow GPU 7: 1.289 ms (post-delay 0.289 ms), speedup 0.817x, 10 samples.
+  8 GPUs | 86016 bytes/GPU; nominal delay 20 ms; slow GPU 0: 20.328 ms (post-delay 0.328 ms), speedup 0.987x, 10 samples.
+  8 GPUs | 86016 bytes/GPU; nominal delay 20 ms; slow GPU 7: 20.291 ms (post-delay 0.291 ms), speedup 0.989x, 10 samples.
+  8 GPUs | 86016 bytes/GPU; nominal delay 5 ms; slow GPU 0: 5.326 ms (post-delay 0.326 ms), speedup 0.950x, 10 samples.
+  8 GPUs | 86016 bytes/GPU; nominal delay 5 ms; slow GPU 7: 5.289 ms (post-delay 0.289 ms), speedup 0.957x, 10 samples.
+
+Above 1x means faster than NCCL; below 1x means slower.
+Host-observed latency includes launch overhead. Delays are clock-based and nominal.

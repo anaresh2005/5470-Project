@@ -1,0 +1,44 @@
+RESULTS — 4-GPU TEST HARNESS
+
+Validated 640 measured runs against NCCL AllReduce across 4 ranks.
+The NCCL reference also passed an independent CPU sum check.
+Inputs vary by GPU and element; buffers reset before every run.
+Timing includes injected delay, ReduceScatter, communication, and synchronization.
+Initialization and result checking are outside the timed region.
+
+Generated program (median of paired NCCL / generated runtime ratios):
+  4 GPUs | 11010048 bytes/GPU; nominal delay 0 ms; slow GPU 0: 0.576 ms (post-delay 0.576 ms), speedup 0.331x, 10 samples.
+  4 GPUs | 11010048 bytes/GPU; nominal delay 0 ms; slow GPU 3: 0.568 ms (post-delay 0.568 ms), speedup 0.320x, 10 samples.
+  4 GPUs | 11010048 bytes/GPU; nominal delay 1 ms; slow GPU 0: 1.398 ms (post-delay 0.398 ms), speedup 0.826x, 10 samples.
+  4 GPUs | 11010048 bytes/GPU; nominal delay 1 ms; slow GPU 3: 1.389 ms (post-delay 0.389 ms), speedup 0.832x, 10 samples.
+  4 GPUs | 11010048 bytes/GPU; nominal delay 20 ms; slow GPU 0: 20.449 ms (post-delay 0.449 ms), speedup 0.988x, 10 samples.
+  4 GPUs | 11010048 bytes/GPU; nominal delay 20 ms; slow GPU 3: 20.462 ms (post-delay 0.462 ms), speedup 0.987x, 10 samples.
+  4 GPUs | 11010048 bytes/GPU; nominal delay 5 ms; slow GPU 0: 5.445 ms (post-delay 0.445 ms), speedup 0.953x, 10 samples.
+  4 GPUs | 11010048 bytes/GPU; nominal delay 5 ms; slow GPU 3: 5.423 ms (post-delay 0.423 ms), speedup 0.955x, 10 samples.
+  4 GPUs | 176160768 bytes/GPU; nominal delay 0 ms; slow GPU 0: 4.750 ms (post-delay 4.750 ms), speedup 0.291x, 10 samples.
+  4 GPUs | 176160768 bytes/GPU; nominal delay 0 ms; slow GPU 3: 4.745 ms (post-delay 4.745 ms), speedup 0.294x, 10 samples.
+  4 GPUs | 176160768 bytes/GPU; nominal delay 1 ms; slow GPU 0: 4.760 ms (post-delay 3.760 ms), speedup 0.487x, 10 samples.
+  4 GPUs | 176160768 bytes/GPU; nominal delay 1 ms; slow GPU 3: 4.737 ms (post-delay 3.737 ms), speedup 0.490x, 10 samples.
+  4 GPUs | 176160768 bytes/GPU; nominal delay 20 ms; slow GPU 0: 23.722 ms (post-delay 3.722 ms), speedup 0.899x, 10 samples.
+  4 GPUs | 176160768 bytes/GPU; nominal delay 20 ms; slow GPU 3: 23.703 ms (post-delay 3.703 ms), speedup 0.900x, 10 samples.
+  4 GPUs | 176160768 bytes/GPU; nominal delay 5 ms; slow GPU 0: 8.722 ms (post-delay 3.722 ms), speedup 0.724x, 10 samples.
+  4 GPUs | 176160768 bytes/GPU; nominal delay 5 ms; slow GPU 3: 8.702 ms (post-delay 3.702 ms), speedup 0.727x, 10 samples.
+  4 GPUs | 44040192 bytes/GPU; nominal delay 0 ms; slow GPU 0: 1.440 ms (post-delay 1.440 ms), speedup 0.313x, 10 samples.
+  4 GPUs | 44040192 bytes/GPU; nominal delay 0 ms; slow GPU 3: 1.441 ms (post-delay 1.441 ms), speedup 0.313x, 10 samples.
+  4 GPUs | 44040192 bytes/GPU; nominal delay 1 ms; slow GPU 0: 2.093 ms (post-delay 1.093 ms), speedup 0.679x, 10 samples.
+  4 GPUs | 44040192 bytes/GPU; nominal delay 1 ms; slow GPU 3: 2.093 ms (post-delay 1.093 ms), speedup 0.679x, 10 samples.
+  4 GPUs | 44040192 bytes/GPU; nominal delay 20 ms; slow GPU 0: 21.106 ms (post-delay 1.106 ms), speedup 0.969x, 10 samples.
+  4 GPUs | 44040192 bytes/GPU; nominal delay 20 ms; slow GPU 3: 21.105 ms (post-delay 1.105 ms), speedup 0.968x, 10 samples.
+  4 GPUs | 44040192 bytes/GPU; nominal delay 5 ms; slow GPU 0: 6.091 ms (post-delay 1.091 ms), speedup 0.890x, 10 samples.
+  4 GPUs | 44040192 bytes/GPU; nominal delay 5 ms; slow GPU 3: 6.093 ms (post-delay 1.093 ms), speedup 0.889x, 10 samples.
+  4 GPUs | 86016 bytes/GPU; nominal delay 0 ms; slow GPU 0: 0.114 ms (post-delay 0.114 ms), speedup 0.292x, 10 samples.
+  4 GPUs | 86016 bytes/GPU; nominal delay 0 ms; slow GPU 3: 0.112 ms (post-delay 0.112 ms), speedup 0.295x, 10 samples.
+  4 GPUs | 86016 bytes/GPU; nominal delay 1 ms; slow GPU 0: 1.083 ms (post-delay 0.083 ms), speedup 0.948x, 10 samples.
+  4 GPUs | 86016 bytes/GPU; nominal delay 1 ms; slow GPU 3: 1.083 ms (post-delay 0.083 ms), speedup 0.948x, 10 samples.
+  4 GPUs | 86016 bytes/GPU; nominal delay 20 ms; slow GPU 0: 20.090 ms (post-delay 0.090 ms), speedup 0.997x, 10 samples.
+  4 GPUs | 86016 bytes/GPU; nominal delay 20 ms; slow GPU 3: 20.090 ms (post-delay 0.090 ms), speedup 0.997x, 10 samples.
+  4 GPUs | 86016 bytes/GPU; nominal delay 5 ms; slow GPU 0: 5.087 ms (post-delay 0.087 ms), speedup 0.988x, 10 samples.
+  4 GPUs | 86016 bytes/GPU; nominal delay 5 ms; slow GPU 3: 5.086 ms (post-delay 0.086 ms), speedup 0.989x, 10 samples.
+
+Above 1x means faster than NCCL; below 1x means slower.
+Host-observed latency includes launch overhead. Delays are clock-based and nominal.
