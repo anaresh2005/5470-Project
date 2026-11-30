@@ -16,9 +16,9 @@ HD inline float input_value(int physical_rank, size_t index, uint32_t seed) {
   return float(int(x % 2049u) - 1024) / 256.0f;
 }
 #undef HD
-inline float expected_value(size_t index, uint32_t seed) {
+inline float expected_value(size_t index, uint32_t seed, int num_ranks = 4) {
   double sum = 0;
-  for (int r = 0; r < 4; ++r) sum += input_value(r, index, seed);
+  for (int r = 0; r < num_ranks; ++r) sum += input_value(r, index, seed);
   return static_cast<float>(sum);
 }
 inline bool close_value(float actual, float expected) {
