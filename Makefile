@@ -52,3 +52,21 @@ build/harness_mp8: harness/mp_allreduce.cu harness/generated_mp.cu harness/commo
 
 harness-mp: build/harness_mp4 build/harness_mp8
 .PHONY: harness-mp
+
+# Wave-pipelined multi-process builds (e.g. make build/harness_mp4_p4 build/harness_mp8_p8).
+gen/gen_n4_mp_p%.cu: compiler/codegen.py ir/n4.json
+	python3 compiler/codegen.py --mp --pipeline $* ir/n4.json $@
+
+gen/gen_n8_mp_p%.cu: compiler/codegen.py ir/n8.json
+	python3 compiler/codegen.py --mp --pipeline $* ir/n8.json $@
+
+build/harness_mp4_p%: harness/mp_allreduce.cu harness/generated_mp.cu harness/common.h harness/validation.h gen/gen_n4_mp_p%.cu gen/gen_stragglar_mp.h
+	@mkdir -p build
+	$(NVCC) $(CXXFLAGS) -I$(MPICH_DIR)/include -DGEN_MP_SOURCE='"../gen/gen_n4_mp_p$*.cu"' -o $@ harness/mp_allreduce.cu harness/generated_mp.cu $(LDFLAGS) -L$(MPICH_DIR)/lib -lmpi_gnu $(LDLIBS)
+
+build/harness_mp8_p%: harness/mp_allreduce.cu harness/generated_mp.cu harness/common.h harness/validation.h gen/gen_n8_mp_p%.cu gen/gen_stragglar_mp.h
+	@mkdir -p build
+	$(NVCC) $(CXXFLAGS) -I$(MPICH_DIR)/include -DGEN_MP_SOURCE='"../gen/gen_n8_mp_p$*.cu"' -o $@ harness/mp_allreduce.cu harness/generated_mp.cu $(LDFLAGS) -L$(MPICH_DIR)/lib -lmpi_gnu $(LDLIBS)
+
+harness-mp-pipe: build/harness_mp4_p4 build/harness_mp4_p8 build/harness_mp8_p4 build/harness_mp8_p8
+.PHONY: harness-mp-pipe

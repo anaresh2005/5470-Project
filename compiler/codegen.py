@@ -7,7 +7,7 @@ from pathlib import Path
 # Turns an IR file into C++/CUDA that runs the schedule with NCCL.
 # Usage:
 #   Single-process: python3 compiler/codegen.py ir/n4.json gen/gen_n4.cu
-#   Multi-process:  python3 compiler/codegen.py --mp ir/n8.json gen/gen_n8_mp.cu
+#   Multi-process:  python3 compiler/codegen.py --mp [--pipeline P] ir/n8.json gen/gen_n8_mp.cu
 #
 # Single-process defines gen_stragglar_allreduce (see gen/gen_stragglar.h).
 # Multi-process defines gen_stragglar_allreduce_mp (see gen/gen_stragglar_mp.h).
@@ -145,15 +145,81 @@ def gen_round_mp(i, ops):
     return lines
 
 
+def gen_superstep_mp(t, ir_rounds, p):
+    # Wave-pipelining: slice s executes round r = t - s. Iterating s in ascending
+    # order preserves FIFO send/recv matching for every (src, dst) pair in NCCL.
+    sends = defaultdict(list)
+    recvs = defaultdict(list)
+    adds = defaultdict(list)
+    for s in range(p):
+        r = t - s
+        if not (0 <= r < len(ir_rounds)):
+            continue
+        for op in ir_rounds[r]:
+            src, dst, chunk, kind = op["src"], op["dst"], op["chunk"], op["op"]
+            if kind not in ("add", "write"):
+                sys.exit(f"round {r}: unknown op type {kind!r}")
+            sends[src].append((s, dst, chunk))
+            recvs[dst].append((s, src, chunk, kind))
+            if kind == "add":
+                adds[dst].append((s, chunk))
+
+    active = sorted(set(sends) | set(recvs))
+    lines = ["", f"  // super-step {t}", "  switch (logicalRank) {"]
+    for rank in active:
+        lines.append(f"    case {rank}:")
+        lines.append("      ncclGroupStart();")
+        for s, dst, chunk in sends[rank]:
+            lines.append(
+                f"      if (len[{s}]) ncclSend(d_buffer + {chunk} * chunkSize + off[{s}], len[{s}], ncclFloat, logicalToPhys[{dst}], comm, stream);"
+            )
+        for s, src, chunk, kind in recvs[rank]:
+            recv_into = f"d_tempbuf + off[{s}]" if kind == "add" else f"d_buffer + {chunk} * chunkSize + off[{s}]"
+            lines.append(
+                f"      if (len[{s}]) ncclRecv({recv_into}, len[{s}], ncclFloat, logicalToPhys[{src}], comm, stream);"
+            )
+        lines.append("      ncclGroupEnd();")
+        for s, chunk in adds[rank]:
+            lines.append(
+                f"      if (len[{s}]) reduce_add_mp<<<blocks[{s}], 256, 0, stream>>>(d_buffer + {chunk} * chunkSize + off[{s}], d_tempbuf + off[{s}], len[{s}]);"
+            )
+        lines.append("      break;")
+    lines.append("    default:")
+    lines.append("      break;")
+    lines.append("  }")
+    return lines
+
+
 def main():
     ap = argparse.ArgumentParser(description="Generate CUDA/NCCL code from a StragglAR IR JSON file.")
     ap.add_argument("--mp", action="store_true", help="Emit multi-process (one rank per GPU) code.")
+    ap.add_argument("--pipeline", type=int, default=1, help="Wave-pipelining slices per chunk (--mp only, default 1).")
     ap.add_argument("ir_file", help="Path to IR JSON file (e.g. ir/n8.json)")
     ap.add_argument("output_file", help="Path to output .cu file (e.g. gen/gen_n8_mp.cu)")
     args = ap.parse_args()
 
+    if args.pipeline < 1:
+        sys.exit("--pipeline must be >= 1")
+    if args.pipeline > 1 and not args.mp:
+        sys.exit("--pipeline requires --mp")
+
     ir = json.loads(Path(args.ir_file).read_text())
-    if args.mp:
+    if args.mp and args.pipeline > 1:
+        p = args.pipeline
+        code = [MP_HEADER.format(source=args.ir_file, n=ir["n"]).rstrip("\n")]
+        code.extend([
+            "  (void)numBlocks;",
+            f"  size_t off[{p}], len[{p}]; int blocks[{p}];",
+            f"  size_t base = chunkSize / {p}, rem = chunkSize % {p};",
+            f"  for (int s = 0; s < {p}; ++s) {{",
+            "    off[s] = s * base + (static_cast<size_t>(s) < rem ? s : rem);",
+            "    len[s] = base + (static_cast<size_t>(s) < rem ? 1 : 0);",
+            "    blocks[s] = static_cast<int>(std::min<size_t>((len[s] + 255) / 256, 4096));",
+            "  }",
+        ])
+        for t in range(len(ir["rounds"]) + p - 1):
+            code.extend(gen_superstep_mp(t, ir["rounds"], p))
+    elif args.mp:
         code = [MP_HEADER.format(source=args.ir_file, n=ir["n"]).rstrip("\n")]
         for i, ops in enumerate(ir["rounds"]):
             code.extend(gen_round_mp(i, ops))
@@ -164,7 +230,7 @@ def main():
     code.append("}")
 
     Path(args.output_file).write_text("\n".join(code) + "\n")
-    mode = "multi-process" if args.mp else "single-process"
+    mode = f"multi-process, pipeline={args.pipeline}" if args.mp else "single-process"
     print(f"Wrote {args.output_file} ({mode}): n={ir['n']}, {len(ir['rounds'])} rounds")
 
 
