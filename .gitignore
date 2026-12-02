@@ -3,3 +3,5 @@ logs/*
 !logs/.gitkeep
 __pycache__/
 *.pyc
+gen/gen_*_p*.cu
+gen/gen_*_p2p*.cu

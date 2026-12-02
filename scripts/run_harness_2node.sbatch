@@ -16,6 +16,7 @@
 
 set -euo pipefail
 
+BIN=${BIN:-build/harness_mp8}
 BYTES=${1:-14680064}
 ALG=${2:-all}
 ITERS=${3:-10}
@@ -34,5 +35,5 @@ echo "job: $SLURM_JOB_ID on $SLURM_JOB_NODELIST"
 echo "args: bytes=$BYTES alg=$ALG iters=$ITERS delay=$DELAY warmups=$WARMUPS slow_rank=$SLOW_RANK seed=$SEED topo=$TOPO"
 
 # Every process must see all 4 node GPUs; harness_mp8 binds each process to its closest GPU.
-srun --gpu-bind=none --cpu-bind=cores build/harness_mp8 \
+srun --gpu-bind=none --cpu-bind=cores "$BIN" \
   "$BYTES" "$ALG" "$ITERS" "$DELAY" "$WARMUPS" "$SLOW_RANK" "$SEED" "$TOPO"
