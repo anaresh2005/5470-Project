@@ -93,6 +93,7 @@ void stragglar_allreduce(float* d_buf, size_t count, void* stream_ptr) {
   gen_stragglar_allreduce_mp(d_buf, g_ctx.d_tempbuf, stream, g_ctx.world_comm,
                              g_ctx.logical_rank, g_ctx.num_ranks,
                              g_ctx.logical_to_phys.data(), chunk);
+  EXT_CUDA(cudaGetLastError());
 }
 
 void stragglar_destroy() {

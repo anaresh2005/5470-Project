@@ -94,9 +94,10 @@ harness-k2: build/harness_mp8 build/harness_mp8_k2
 .PHONY: harness-k2
 
 # Shared library for Item 5 PyTorch ResNet-50 training benchmark (ctypes, no MPI needed).
+# -arch=sm_80 emits native A100 SASS so PyTorch's CUDA runtime never has to JIT CUDA 13.2 PTX.
 build/libstragglar_mp8.so: train/stragglar_ext.cu gen/gen_n8_mp.cu gen/gen_stragglar_mp.h
 	@mkdir -p build
-	$(NVCC) $(CXXFLAGS) -shared -Xcompiler -fPIC -o $@ train/stragglar_ext.cu gen/gen_n8_mp.cu $(LDFLAGS) $(LDLIBS)
+	$(NVCC) $(CXXFLAGS) -arch=sm_80 -shared -Xcompiler -fPIC -o $@ train/stragglar_ext.cu gen/gen_n8_mp.cu $(LDFLAGS) $(LDLIBS)
 
 train-lib: build/libstragglar_mp8.so
 .PHONY: train-lib
