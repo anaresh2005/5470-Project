@@ -1,4 +1,4 @@
-"""Generate the 4 final CS 5470 poster figures (PNG + PDF) from committed Perlmutter results.
+"""Generate the 5 final CS 5470 poster figures (PNG + PDF) from committed Perlmutter results.
 
 Every bar is the median of the timed iterations; every case has a straggler.
 Run: uv run --with matplotlib python harness/final_plots.py
@@ -18,6 +18,7 @@ MIB168 = 176160768
 # Blue/orange/aqua are validated colorblind-safe.
 C_NCCL, C_GEN, C_K2, C_REF = "#2a78d6", "#eb6834", "#1baf7a", "#a3a19a"
 C_LIGHT = "#f5b59a"
+C_PAPER = "#6250d6"
 INK, INK2, MUTED = "#0b0b0b", "#52514e", "#6f6d67"
 GRID, AXIS = "#e6e5df", "#c3c2b7"
 
@@ -99,7 +100,7 @@ def fig2_compiler_ablation():
     p1_4 = median(load(RES / f"mp4-20261130T012740Z/b{MIB168}-d5-g3.log")["generated"])
     panels = (
         ("4 GPUs, default network", "168 MiB, 5 ms late", p1_4, [
-            ("Handwritten (authors)", g("p2p4-p1", "handwritten"), C_REF), ("Generated, P=1", p1_4, C_LIGHT),
+            ("Paper's handwritten code", g("p2p4-p1", "handwritten"), C_PAPER), ("Generated, P=1", p1_4, C_LIGHT),
             ("Fused P2P, P=1", g("p2p4-p1"), C_LIGHT), ("Fused P2P, P=4", g("p2p4-p4"), C_LIGHT),
             ("Wave, P=8", g("mp4-p8"), C_LIGHT), ("Wave, P=4", g("mp4-p4"), C_GEN),
             ("ncclAllReduce", pooled("mp4-p4", "mp4-p8", "p2p4-p1", "p2p4-p4"), C_NCCL)]),
@@ -139,13 +140,17 @@ def fig3_two_stragglers():
     save(fig, "fig3_two_stragglers")
 
 
-def fig4_training():
+def vit_steps():
     out = {}
     for line in (RES / "train-vit_b_16-slingshot/d30.log").read_text().splitlines():
         if line.startswith("STEP,"):
             c = line.split(",")
             out.setdefault(c[1], []).append(float(c[5]))
-    vals = [median(out["nccl"]), median(out["stragglar"])]
+    return [median(out["nccl"]), median(out["stragglar"])]
+
+
+def fig4_training():
+    vals = vit_steps()
     fig, ax = plt.subplots(figsize=(5.6, 4.4), layout="constrained")
     bars = ax.bar(["Stock NCCL", "StragglAR"], vals, 0.5, color=[C_NCCL, C_GEN])
     ax.bar_label(bars, [f"{vals[0]:.1f} ms", f"{vals[1]:.1f} ms\n{vals[0] / vals[1] - 1:+.1%} throughput"],
@@ -157,9 +162,51 @@ def fig4_training():
     save(fig, "fig4_training")
 
 
+# Devraj et al., "Efficient AllReduce with Stragglers", arXiv:2505.23523.
+# Sec. 4.1: 8.3% faster (4xA100 Perlmutter node) and >25% (8-GPU DGX), over baselines
+# reimplemented on NCCL P2P. Table 1: complexity. Table 2: training speedups over Ring.
+PAPER_SPEEDUP = {4: 1.083, 8: 1.25}
+PAPER_TRAINING = (("Llama-3.2-3B", 4.75), ("Phi-3-mini-3.8B", 4.43), ("Qwen-2.5-3B", 2.39))
+
+
+def fig5_paper_comparison():
+    ours = lambda folder, n: (lambda r: median(r["nccl"]) / median(r["generated"]))(
+        load(RES / folder / f"b{MIB168}-d20-g{n - 1}.log"))
+    ring_over_stragglar = {n: (2 * (n - 1) / n) * (n - 1) / (n + lg - 2) for n, lg in ((4, 2), (8, 3))}
+    ns = (4, 8)
+    fig, axes = plt.subplots(1, 2, figsize=(12.4, 5), layout="constrained", gridspec_kw={"width_ratios": [1.45, 1]})
+    ax = axes[0]
+    grouped(ax, ["4 GPUs", "8 GPUs"], [
+        ("Theory vs. Ring", [ring_over_stragglar[n] for n in ns], C_REF),
+        ("Paper vs. P2P baselines", [PAPER_SPEEDUP[n] for n in ns], C_PAPER),
+        ("Ours vs. ncclAllReduce, 1-port Slingshot (emulated)", [ours(f"slingshot{n}", n) for n in ns], C_GEN),
+        ("Ours vs. ncclAllReduce, default network",
+         [ours({4: "mp4-20261130T012740Z", 8: "mp8-20261130T012955Z"}[n], n) for n in ns], C_LIGHT)], "{:.2f}×")
+    for t in ax.texts:  # the paper reports the 8-GPU result as a lower bound
+        if t.get_text() == "1.25×":
+            t.set_text(">1.25×")
+    ax.axhline(1, color=INK2, lw=1.2, ls=(0, (4, 3)))
+    ax.set_ylabel("Speedup over baseline (higher is better)")
+    style(ax, "AllReduce speedup", "Straggler late enough to hide the ReduceScatter · ours: 168 MiB, 20 ms late")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), ncols=2, fontsize=9.5, labelcolor=INK2)
+
+    nccl, strag = vit_steps()
+    names = [f"{m}\n(paper)" for m, _ in PAPER_TRAINING] + ["ViT-B/16\n(ours)"]
+    vals = [v for _, v in PAPER_TRAINING] + [(nccl / strag - 1) * 100]
+    ax = axes[1]
+    bars = ax.bar(names, vals, 0.6, color=[C_PAPER] * 3 + [C_GEN])
+    ax.bar_label(bars, [f"{v:.2f}%" for v in vals], padding=3, fontsize=9.5)
+    ax.margins(y=0.12)
+    ax.tick_params(axis="x", labelsize=9)
+    ax.set_ylabel("Training speedup (%)")
+    style(ax, "End-to-end training speedup", "8 GPUs · paper: natural stragglers; ours: 30 ms injected")
+    save(fig, "fig5_paper_comparison")
+
+
 if __name__ == "__main__":
     fig1_single_straggler()
     fig2_compiler_ablation()
     fig3_two_stragglers()
     fig4_training()
-    print(f"Wrote 4 PNG+PDF poster figures to {OUT}")
+    fig5_paper_comparison()
+    print(f"Wrote 5 PNG+PDF poster figures to {OUT}")
