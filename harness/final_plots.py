@@ -83,19 +83,13 @@ def save(fig, name):
 
 
 def fig1_single_straggler():
-    fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.3), layout="constrained")
-    for ax, title, note, folders in (
-        (axes[0], "1-port Slingshot (emulated)", "ms after a 20 ms straggler, 168 MiB · ties at 5 ms",
-         {4: "slingshot4", 8: "slingshot8"}),
-        (axes[1], "Default network", "ms after a 20 ms straggler, 168 MiB",
-         {4: "mp4-20261130T012740Z", 8: "mp8-20261130T012955Z"}),
-    ):
-        runs = {n: load(RES / f / f"b{MIB168}-d20-g{n - 1}.log") for n, f in folders.items()}
-        nccl, gen = ([median(r[a]) for r in runs.values()] for a in ("nccl", "generated"))
-        labels = [f"{n} GPUs\n{a / b:.2f}× speedup" for n, a, b in zip(runs, nccl, gen)]
-        grouped(ax, labels, [("ncclAllReduce", nccl, C_NCCL), ("StragglAR", gen, C_GEN)])
-        style(ax, title, note, "y")
-    legend(fig, axes[0])
+    fig, ax = plt.subplots(figsize=(6.2, 4.3), layout="constrained")
+    runs = {n: load(RES / f"slingshot{n}" / f"b{MIB168}-d20-g{n - 1}.log") for n in (4, 8)}
+    nccl, gen = ([median(r[a]) for r in runs.values()] for a in ("nccl", "generated"))
+    labels = [f"{n} GPUs\n{a / b:.2f}× speedup" for n, a, b in zip(runs, nccl, gen)]
+    grouped(ax, labels, [("ncclAllReduce", nccl, C_NCCL), ("StragglAR", gen, C_GEN)])
+    style(ax, "One late GPU, 1-port Slingshot (emulated)", "ms after a 20 ms straggler, 168 MiB · ties at 5 ms", "y")
+    legend(fig, ax)
     save(fig, "fig1_single_straggler")
 
 
