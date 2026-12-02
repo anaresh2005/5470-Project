@@ -1,0 +1,21 @@
+RESULTS — 4-GPU TEST HARNESS
+
+Validated 180 measured runs against NCCL AllReduce across 4 ranks.
+The NCCL reference also passed an independent CPU sum check.
+Inputs vary by GPU and element; buffers reset before every run.
+Timing includes injected delay, ReduceScatter, communication, and synchronization.
+Initialization and result checking are outside the timed region.
+
+Generated program (median of paired NCCL / generated runtime ratios):
+  4 GPUs | 11010048 bytes/GPU; nominal delay 0 ms; slow GPU 3: 1.515 ms (post-delay 1.515 ms), speedup 0.691x, 10 samples.
+  4 GPUs | 11010048 bytes/GPU; nominal delay 20 ms; slow GPU 3: 20.883 ms (post-delay 0.883 ms), speedup 1.000x, 10 samples.
+  4 GPUs | 11010048 bytes/GPU; nominal delay 5 ms; slow GPU 3: 5.973 ms (post-delay 0.973 ms), speedup 0.992x, 10 samples.
+  4 GPUs | 176160768 bytes/GPU; nominal delay 0 ms; slow GPU 3: 19.004 ms (post-delay 19.004 ms), speedup 0.758x, 10 samples.
+  4 GPUs | 176160768 bytes/GPU; nominal delay 20 ms; slow GPU 3: 32.439 ms (post-delay 12.439 ms), speedup 1.040x, 10 samples.
+  4 GPUs | 176160768 bytes/GPU; nominal delay 5 ms; slow GPU 3: 19.188 ms (post-delay 14.188 ms), speedup 0.996x, 10 samples.
+  4 GPUs | 44040192 bytes/GPU; nominal delay 0 ms; slow GPU 3: 5.217 ms (post-delay 5.217 ms), speedup 0.726x, 10 samples.
+  4 GPUs | 44040192 bytes/GPU; nominal delay 20 ms; slow GPU 3: 23.179 ms (post-delay 3.179 ms), speedup 1.016x, 10 samples.
+  4 GPUs | 44040192 bytes/GPU; nominal delay 5 ms; slow GPU 3: 8.154 ms (post-delay 3.154 ms), speedup 1.030x, 10 samples.
+
+Above 1x means faster than NCCL; below 1x means slower.
+Host-observed latency includes launch overhead. Delays are clock-based and nominal.
