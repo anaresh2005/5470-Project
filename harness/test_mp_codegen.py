@@ -124,6 +124,41 @@ class MultiProcessCodegenTests(unittest.TestCase):
                                 bufs, expected = execute_mp(cu, n, chunk, slow, p=p)
                                 self.assertTrue(all(b == expected for b in bufs))
 
+    def test_fused_p2p_n4(self):
+        p2p_re = re.compile(
+            r"p2p_(exchange_add|add|copy)<<<.*>>>\(d_buffers\[(\d+)\] \+ (\d+) \* chunkSize \+ off\[(\d+)\], "
+            r"d_buffers\[(\d+)\] \+ (\d+) \* chunkSize \+ off\[(\d+)\]"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            for p in (1, 4):
+                cu = Path(tmp) / f"gen_n4_p2p_p{p}.cu"
+                subprocess.run(
+                    [sys.executable, str(ROOT / "compiler/codegen.py"), "--p2p", "--pipeline", str(p),
+                     str(ROOT / "ir/n4.json"), str(cu)],
+                    check=True, stdout=subprocess.DEVNULL,
+                )
+                chunk = 13
+                offs, lens = slice_bounds(chunk, p)
+                bufs = [[pattern(r, i, 5470) for i in range(3 * chunk)] for r in range(4)]
+                expected = [sum(bufs[r][i] for r in range(4)) for i in range(3 * chunk)]
+                fast = [b[:] for b in bufs[:3]]
+                for r in range(3):
+                    bufs[r][r * chunk : (r + 1) * chunk] = [
+                        sum(fast[j][i] for j in range(3)) for i in range(r * chunk, (r + 1) * chunk)
+                    ]
+                for m in p2p_re.finditer(cu.read_text()):
+                    kind, a, ca, sa, b, cb, sb = m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5)), int(m.group(6)), int(m.group(7))
+                    self.assertEqual((ca, sa), (cb, sb))
+                    st, ln = ca * chunk + offs[sa], lens[sa]
+                    if kind == "exchange_add":
+                        s_vals = [x + y for x, y in zip(bufs[a][st : st + ln], bufs[b][st : st + ln])]
+                        bufs[a][st : st + ln], bufs[b][st : st + ln] = s_vals[:], s_vals[:]
+                    elif kind == "add":
+                        bufs[a][st : st + ln] = [x + y for x, y in zip(bufs[a][st : st + ln], bufs[b][st : st + ln])]
+                    else:
+                        bufs[a][st : st + ln] = bufs[b][st : st + ln][:]
+                self.assertTrue(all(b == expected for b in bufs))
+
 
 if __name__ == "__main__":
     unittest.main()
