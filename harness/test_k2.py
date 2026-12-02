@@ -248,10 +248,10 @@ class CodegenTests(unittest.TestCase):
         # same replay of the generated ncclSend/ncclRecv/reduce_add as test_mp_codegen.execute_mp
         for ops in parse_mp_cu(cu_path):
             sent = {(l2p[l], l2p[dst]): bufs[l2p[l]][c * chunk:(c + 1) * chunk]
-                    for l, (sends, _, _) in ops.items() for c, dst in sends}
+                    for l, (sends, _, _) in ops.items() for c, _, dst in sends}
             temp, writes, matched = {}, {}, set()
             for l, (_, recvs, _) in ops.items():
-                for c, src in recvs:
+                for c, _, src in recvs:
                     key = (l2p[src], l2p[l])
                     self.assertIn(key, sent)
                     matched.add(key)
@@ -263,7 +263,7 @@ class CodegenTests(unittest.TestCase):
             for (p, c), data in writes.items():
                 bufs[p][c * chunk:(c + 1) * chunk] = data
             for l, (_, _, adds) in ops.items():
-                for c in adds:
+                for c, _ in adds:
                     bufs[l2p[l]][c * chunk:(c + 1) * chunk] = [
                         a + b for a, b in zip(bufs[l2p[l]][c * chunk:(c + 1) * chunk], temp[l2p[l]])]
         return bufs, expected

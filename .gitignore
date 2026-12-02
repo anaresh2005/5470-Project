@@ -5,3 +5,4 @@ __pycache__/
 *.pyc
 gen/gen_*_p*.cu
 gen/gen_*_p2p*.cu
+gen/gen_*_k2*.cu
