@@ -140,6 +140,10 @@ The two-straggler schedule cuts the generated code's time with two late GPUs by 
 beat NCCL. The prediction also assumes a two-straggler round costs the same per byte as a one-straggler
 round.
 
+Both sweeps were taken before the code generator gained wave-pipelining (`--pipeline`) and the fused
+`--p2p` backend on Dec 2. Those change what a round costs, so redo these numbers with a newer
+`summary.csv` once one exists.
+
 ## How it is checked
 
 `compiler/simulate_k2.py` does what `simulate.py` does: each chunk is the set of GPUs summed into it;
@@ -148,7 +152,7 @@ all `n` GPUs in every chunk. It reads both IR versions, and agrees with `simulat
 One extra check: a GPU may not send a chunk in the round a `write` overwrites it, because the real
 `ncclSend` would read the buffer while `ncclRecv` writes it.
 
-`harness/test_k2.py` (13 tests, no GPU):
+`harness/test_k2.py` (15 tests, no GPU):
 
 - all six `ir/k2` files pass, with the round and transfer counts above;
 - the same schedules run on real numbers give the exact sum;
@@ -157,6 +161,9 @@ One extra check: a GPU may not send a chunk in the round a `write` overwrites it
   right numbers;
 - `compiler/codegen.py --mp` output for the 4- and 8-GPU schedules, replayed for every ordered pair of
   late GPUs, gives the exact sum. The code generator needed no change;
+- the same with wave-pipelining (`--pipeline 4` and `8`), including chunk sizes that leave slices empty;
+- no round reads a chunk that another transfer changes. The fused `--p2p` backend relies on that because
+  it reads a peer's buffer in place. Its generated code is not replayed here;
 - the model numbers in the tables above, and that interleaved's finish ignores the gap and the order.
 
 ## Commands
@@ -193,6 +200,7 @@ Files: `compiler/simulate_k2.py`, `compiler/synth_k2.py`, `compiler/timing_k2.py
 ## Limits
 
 - CPU only. No timing here is measured.
+- The timing model describes a schedule run one round at a time, without wave-pipelining.
 - The model assumes equal links and that we know which GPUs are late. Picking between interleaved and
   the existing schedule also needs a guess of the gap. Interleaved is the safer default: its worst case
   is 1.50 buffer-times for 8 GPUs, the existing path's is 2.14.
@@ -206,7 +214,8 @@ Files: `compiler/simulate_k2.py`, `compiler/synth_k2.py`, `compiler/timing_k2.py
    `0..n-3`, first late GPU to `n-2`, second to `n-1`. Sleep kernel on both.
 2. Baseline for Question 1 needs only that second delay; the schedule and communicators stay as they are.
 3. Two-straggler mode: `fast_comm` over `n-2` ranks, `chunk = count / (n-2)` (bytes divisible by
-   `4(n-2)`; all four sweep sizes are), generated code from `ir/k2/n8_interleaved.json`.
+   `4(n-2)`; all four sweep sizes are), generated code from `ir/k2/n8_interleaved.json`
+   (`codegen.py --mp`, with `--pipeline P` if the tuned path is used).
 4. Runs: delays (5,5) and (2,5) from FINAL_PLAN, plus a gap sweep around the predicted 2.4 ms
    crossover, for `ncclAllReduce`, existing with each labelling, and interleaved.
 

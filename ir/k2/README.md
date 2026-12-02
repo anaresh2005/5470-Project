@@ -36,8 +36,8 @@ What changes from version 1:
 
 Unchanged: `add` and `write` mean the same thing, `write` is only used for chunks that are fully summed
 (all `n` GPUs), every op in a round reads the values from the start of the round, and each rank sends at
-most once and receives at most once per round. `compiler/codegen.py --mp` accepts these files as they are;
-the caller passes `chunkSize = count / (n - 2)`.
+most once and receives at most once per round. `compiler/codegen.py --mp` accepts these files as they are,
+with or without `--pipeline`; the caller passes `chunkSize = count / (n - 2)`.
 
 ## Files
 
