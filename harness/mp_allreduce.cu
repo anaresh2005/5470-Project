@@ -33,6 +33,10 @@ __global__ void gpu_sleep_kernel_mp(unsigned long long cycles) {
   while (clock64() - start < cycles) {}
 }
 
+#ifndef NUM_STRAGGLERS
+#define NUM_STRAGGLERS 1
+#endif
+
 static unsigned long long parse_uint(const char* s, const char* name) {
   std::string str(s); size_t end = 0;
   if (str.empty() || str.find_first_not_of("0123456789") != std::string::npos)
@@ -40,6 +44,14 @@ static unsigned long long parse_uint(const char* s, const char* name) {
   auto v = std::stoull(str, &end);
   if (end != str.size()) throw std::runtime_error(std::string("invalid ") + name);
   return v;
+}
+
+static double parse_delay(const std::string& s) {
+  size_t end = 0; double d = std::stod(s, &end);
+  if (end != s.size() || !std::isfinite(d) || d < -1 || d > 1000)
+    throw std::runtime_error("delay_ms must be -1 or between 0 and 1000");
+  if (d < 0 && d != -1) throw std::runtime_error("only -1 is a valid negative delay");
+  return d == -1 ? 0.0 : d;
 }
 
 int main(int argc, char** argv) {
@@ -50,32 +62,53 @@ int main(int argc, char** argv) {
   try {
     if (argc < 5 || argc > 9) {
       if (phys_rank == 0)
-        std::fprintf(stderr, "Usage: %s bytes all|nccl|generated iters delay_ms [warmups=5] [physical_straggler=n-1] [seed=5470] [topo=0]\n", argv[0]);
+        std::fprintf(stderr, "Usage: %s bytes all|nccl|generated iters delay_ms[,d2] [warmups=5] [slow_rank[,s2]] [seed=5470] [topo=0]\n", argv[0]);
       MPI_Finalize(); return 2;
     }
-    if (num_ranks < 2) throw std::runtime_error("need at least 2 MPI ranks");
-    const size_t min_div = sizeof(float) * size_t(num_ranks - 1);
+    const int fast_n = num_ranks - NUM_STRAGGLERS;
+    if (fast_n < 1) throw std::runtime_error("need more MPI ranks than NUM_STRAGGLERS");
+    const size_t min_div = sizeof(float) * size_t(fast_n);
     auto raw_bytes = parse_uint(argv[1], "bytes");
     std::string selected = argv[2];
     auto raw_iters = parse_uint(argv[3], "iterations");
-    size_t end = 0; double delay = std::stod(argv[4], &end);
+    std::string delay_arg = argv[4];
+    double delay1 = 0.0, delay2 = 0.0;
+    auto dcomma = delay_arg.find(',');
+    if (dcomma != std::string::npos) {
+      delay1 = parse_delay(delay_arg.substr(0, dcomma));
+      delay2 = parse_delay(delay_arg.substr(dcomma + 1));
+    } else {
+      delay2 = parse_delay(delay_arg);
+      delay1 = (NUM_STRAGGLERS == 2) ? delay2 : 0.0;
+    }
     auto raw_warmups = argc > 5 ? parse_uint(argv[5], "warmups") : 5;
-    auto raw_straggler = argc > 6 ? parse_uint(argv[6], "physical_straggler") : (unsigned long long)(num_ranks - 1);
+    int slow1 = -1, slow2 = num_ranks - 1;
+    if (argc > 6) {
+      std::string s_arg = argv[6];
+      auto scomma = s_arg.find(',');
+      if (scomma != std::string::npos) {
+        slow1 = int(parse_uint(s_arg.substr(0, scomma).c_str(), "slow_rank1"));
+        slow2 = int(parse_uint(s_arg.substr(scomma + 1).c_str(), "slow_rank2"));
+      } else {
+        slow2 = int(parse_uint(s_arg.c_str(), "physical_straggler"));
+        if (NUM_STRAGGLERS == 2) slow1 = (slow2 == num_ranks - 2) ? num_ranks - 1 : num_ranks - 2;
+      }
+    } else if (NUM_STRAGGLERS == 2) {
+      slow1 = num_ranks - 2; slow2 = num_ranks - 1;
+    }
     auto raw_seed = argc > 7 ? parse_uint(argv[7], "seed") : 5470;
     auto raw_topo = argc > 8 ? parse_uint(argv[8], "topo") : 0;
-    if (end != std::string(argv[4]).size() || !std::isfinite(delay) || delay < -1 || delay > 1000)
-      throw std::runtime_error("delay_ms must be -1 or between 0 and 1000");
-    if (delay < 0 && delay != -1) throw std::runtime_error("only -1 is a valid negative delay");
-    if (delay == -1) delay = 0;
     if (!raw_bytes || raw_bytes % min_div || raw_bytes > size_t(INT_MAX) * 4 ||
         raw_iters < 1 || raw_iters > 100000 || raw_warmups > 10000 ||
-        raw_straggler >= (unsigned long long)num_ranks || raw_seed > UINT32_MAX || raw_topo > 1)
-      throw std::runtime_error("invalid bytes/iters/warmups/straggler/seed/topo (bytes must be divisible by 4*(n-1))");
+        slow2 < 0 || slow2 >= num_ranks || (slow1 >= 0 && (slow1 >= num_ranks || slow1 == slow2)) ||
+        (NUM_STRAGGLERS == 2 && slow1 < 0) || raw_seed > UINT32_MAX || raw_topo > 1)
+      throw std::runtime_error("invalid bytes/iters/warmups/straggler/seed/topo (bytes must be divisible by 4*(n-k))");
     if (selected != "all" && selected != "nccl" && selected != "generated")
       throw std::runtime_error("unknown algorithm");
 
-    const size_t bytes = raw_bytes, count = bytes / sizeof(float), chunk = count / size_t(num_ranks - 1);
-    const int iterations = raw_iters, warmups = raw_warmups, phys_straggler = raw_straggler, topo = raw_topo;
+    const size_t bytes = raw_bytes, count = bytes / sizeof(float), chunk = count / size_t(fast_n);
+    const int iterations = raw_iters, warmups = raw_warmups, phys_straggler = slow2, topo = raw_topo;
+    const double delay = std::max(delay1, delay2);
     const uint32_t seed = raw_seed;
 
     // Perlmutter numbers GPUs opposite CPU groups (GPU 3 is next to CPUs 0-15).
@@ -85,7 +118,13 @@ int main(int argc, char** argv) {
     MP_CUDA(cudaSetDevice(device));
 
     std::vector<int> logical_to_phys(num_ranks);
-    if (topo && num_ranks == 8) {
+    if (NUM_STRAGGLERS == 2) {
+      int k = 0;
+      for (int p = 0; p < num_ranks; ++p)
+        if (p != slow1 && p != slow2) logical_to_phys[k++] = p;
+      logical_to_phys[num_ranks - 2] = slow1;
+      logical_to_phys[num_ranks - 1] = slow2;
+    } else if (topo && num_ranks == 8) {
       // Optimal 2-node split for ir/n8.json: {0,2,3,6} on non-straggler node, {1,4,5,7} on straggler node
       // (cuts cross-node transfers from 37 -> 21 and makes rounds 1, 7, 8 pure NVLink).
       int s_node = phys_straggler / 4, o_node = 1 - s_node;
@@ -100,7 +139,7 @@ int main(int argc, char** argv) {
       std::swap(logical_to_phys[phys_straggler], logical_to_phys[num_ranks - 1]);
     }
     int logical_rank = int(std::find(logical_to_phys.begin(), logical_to_phys.end(), phys_rank) - logical_to_phys.begin());
-    const bool is_straggler = (logical_rank == num_ranks - 1);
+    const bool is_straggler = (logical_rank >= fast_n);
 
     ncclUniqueId world_id;
     if (phys_rank == 0) MP_NCCL(ncclGetUniqueId(&world_id));
@@ -115,7 +154,7 @@ int main(int argc, char** argv) {
       ncclUniqueId fast_id;
       if (logical_rank == 0) MP_NCCL(ncclGetUniqueId(&fast_id));
       MPI_Bcast(&fast_id, sizeof(fast_id), MPI_BYTE, 0, fast_mpi);
-      MP_NCCL(ncclCommInitRank(&fast_comm, num_ranks - 1, fast_id, logical_rank));
+      MP_NCCL(ncclCommInitRank(&fast_comm, fast_n, fast_id, logical_rank));
     }
 
     cudaStream_t stream; MP_CUDA(cudaStreamCreate(&stream));
@@ -127,15 +166,16 @@ int main(int argc, char** argv) {
     MP_CUDA(cudaDeviceGetAttribute(&khz, cudaDevAttrClockRate, device));
     MP_NCCL(ncclGetVersion(&nccl_ver));
     MP_CUDA(cudaRuntimeGetVersion(&rt_ver)); MP_CUDA(cudaDriverGetVersion(&drv_ver));
-    int my_khz = is_straggler ? khz : 0;
+    int my_khz = (phys_rank == slow2) ? khz : 0;
     MPI_Allreduce(&my_khz, &reported_khz, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-    const auto cycles = static_cast<unsigned long long>(delay * khz);
+    const double my_delay = (phys_rank == slow2) ? delay2 : ((phys_rank == slow1) ? delay1 : 0.0);
+    const auto my_cycles = static_cast<unsigned long long>(my_delay * khz);
 
     if (phys_rank == 0) {
       std::string map;
       for (int r = 0; r < num_ranks; ++r) map += (r ? ":" : "") + std::to_string(logical_to_phys[r]);
-      std::printf("META,ranks=%d,nccl=%d,cuda_runtime=%d,cuda_driver=%d,logical_to_phys=%s,clock_khz=%d,seed=%u,warmups=%d\n",
-                  num_ranks, nccl_ver, rt_ver, drv_ver, map.c_str(), reported_khz, seed, warmups);
+      std::printf("META,ranks=%d,k=%d,nccl=%d,cuda_runtime=%d,cuda_driver=%d,logical_to_phys=%s,stragglers=%d:%d,delays=%g:%g,clock_khz=%d,seed=%u,warmups=%d\n",
+                  num_ranks, NUM_STRAGGLERS, nccl_ver, rt_ver, drv_ver, map.c_str(), slow1, slow2, delay1, delay2, reported_khz, seed, warmups);
     }
 
     auto sync_stream = [&]() {
@@ -151,8 +191,8 @@ int main(int argc, char** argv) {
       sync_stream(); MPI_Barrier(MPI_COMM_WORLD);
     };
     auto run = [&](const std::string& alg, bool inject) {
-      if (inject && cycles && is_straggler) {
-        gpu_sleep_kernel_mp<<<1, 1, 0, stream>>>(cycles); MP_CUDA(cudaGetLastError());
+      if (inject && my_cycles) {
+        gpu_sleep_kernel_mp<<<1, 1, 0, stream>>>(my_cycles); MP_CUDA(cudaGetLastError());
       }
       if (alg == "nccl") {
         MP_NCCL(ncclAllReduce(d_buffer, d_buffer, count, ncclFloat, ncclSum, world_comm, stream));

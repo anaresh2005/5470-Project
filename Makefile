@@ -81,3 +81,14 @@ build/harness4_p2p_p%: harness/allreduce.cu harness/handwritten.cu harness/commo
 
 harness4-p2p: build/harness4_p2p_p1 build/harness4_p2p_p4
 .PHONY: harness4-p2p
+
+# Two-straggler (k=2) interleaved 8-GPU harness (FINAL_PLAN Item 4 Phase 2).
+gen/gen_n8_k2_mp.cu: compiler/codegen.py ir/k2/n8_interleaved.json
+	python3 compiler/codegen.py --mp ir/k2/n8_interleaved.json $@
+
+build/harness_mp8_k2: harness/mp_allreduce.cu harness/generated_mp.cu harness/common.h harness/validation.h gen/gen_n8_k2_mp.cu gen/gen_stragglar_mp.h
+	@mkdir -p build
+	$(NVCC) $(CXXFLAGS) -I$(MPICH_DIR)/include -DNUM_STRAGGLERS=2 -DGEN_MP_SOURCE='"../gen/gen_n8_k2_mp.cu"' -o $@ harness/mp_allreduce.cu harness/generated_mp.cu $(LDFLAGS) -L$(MPICH_DIR)/lib -lmpi_gnu $(LDLIBS)
+
+harness-k2: build/harness_mp8 build/harness_mp8_k2
+.PHONY: harness-k2
