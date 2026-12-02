@@ -1,7 +1,8 @@
 # Two late GPUs (FINAL_PLAN Item 4)
 
 Owner: Tyler. Status: **Phase 1 (CPU only) done.** Nothing here has run on a GPU yet, so every time
-below is a model prediction, not a measurement. Phase 2 is the Perlmutter run.
+below is a model prediction, not a measurement. Phase 2 is the Perlmutter run: the harness and job
+script exist as of Dec 2, with no measurements in the repo yet.
 
 ## Short version
 
@@ -208,15 +209,41 @@ Files: `compiler/simulate_k2.py`, `compiler/synth_k2.py`, `compiler/timing_k2.py
 - The copies of finished chunks are found by random search (2,000 seeds, shortest schedule kept), not
   by a closed-form rule like the upstream synthesizer's.
 
-## Phase 2 (GPU), not started
+## Phase 2 (GPU): harness ready, nothing measured yet
 
-1. `harness/mp_allreduce.cu`: take two slow ranks and two delays. Map on-time ranks to logical
-   `0..n-3`, first late GPU to `n-2`, second to `n-1`. Sleep kernel on both.
-2. Baseline for Question 1 needs only that second delay; the schedule and communicators stay as they are.
-3. Two-straggler mode: `fast_comm` over `n-2` ranks, `chunk = count / (n-2)` (bytes divisible by
-   `4(n-2)`; all four sweep sizes are), generated code from `ir/k2/n8_interleaved.json`
-   (`codegen.py --mp`, with `--pipeline P` if the tuned path is used).
-4. Runs: delays (5,5) and (2,5) from FINAL_PLAN, plus a gap sweep around the predicted 2.4 ms
-   crossover, for `ncclAllReduce`, existing with each labelling, and interleaved.
+Wyatt added the GPU side on Dec 2 (commit `bff43ad`). No results are in the repo yet.
+
+- `harness/mp_allreduce.cu` now takes two delays (`d1,d2`) and two slow ranks (`s1,s2`). Built with
+  `-DNUM_STRAGGLERS=2` it runs the ReduceScatter over the `n-2` on-time ranks, uses `n-2` chunks, and
+  maps the slow ranks to logical `n-2` and `n-1`, as the IR expects.
+- `make harness-k2` builds `build/harness_mp8` (existing schedule) and `build/harness_mp8_k2`
+  (generated from `ir/k2/n8_interleaved.json`).
+- `sbatch scripts/run_k2_2node.sbatch` runs both on 8 GPUs with ranks 6 and 7 late, 168 MiB per GPU,
+  for the delay pairs below, and logs to `results/k2-gpu-<timestamp>/`.
+
+What the model predicts for those runs, in ms after the last arrival (costs from the Nov 30 sweep):
+
+| Delays on ranks 6, 7 (ms) | ncclAllReduce | Existing schedule | Interleaved |
+|---|---|---|---|
+| 20, 20 | 4.1 | 16.2 | 13.8 |
+| 15, 20 | 4.1 | 11.9 | 13.8 |
+| 10, 20 | 4.1 | 11.9 | 13.8 |
+| 0, 20 | 4.1 | 11.9 | 13.8 |
+| 20, 15 | 4.1 | 16.2 | 13.8 |
+
+In the last row the labelled straggler (rank 7) is the earlier one, so the existing schedule hides nothing.
+
+The script's gaps are 0, 5, 10 and 20 ms and the predicted crossover is at 2.4 ms, so the runs land on
+both sides of the crossover but not near it. To see it, add gaps of 1 to 4 ms:
+
+```bash
+DELAY_PAIRS="20,20 19,20 18,20 17,20 16,20 15,20 10,20 0,20 20,15" sbatch scripts/run_k2_2node.sbatch
+```
+
+Predicted for the existing schedule at gaps of 1, 2, 3 and 4 ms: 15.2, 14.2, 13.2 and 12.2 ms, against
+a flat 13.8 ms for interleaved.
+
+Still open: a 4-GPU run, wave-pipelining (`--pipeline P`) for the two-straggler build, and a cross-node
+placement for it (the `topo` option only covers the one-straggler schedule).
 
 AI assistance: Claude helped implement, test and document this work.
