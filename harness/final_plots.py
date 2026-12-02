@@ -1,6 +1,6 @@
 """Generate the 5 final CS 5470 poster figures (PNG + PDF) from committed Perlmutter results.
 
-Every bar is the median of the timed iterations; every case has a straggler.
+Bars are the median of the timed iterations; every case has a straggler.
 Run: uv run --with matplotlib python harness/final_plots.py
 """
 from pathlib import Path
@@ -45,50 +45,56 @@ def load(path):
     return {alg: [v[i] for i in sorted(v)] for alg, v in runs.items()}
 
 
-def style(ax, title, subtitle, grid="y"):
-    ax.set_title(title, loc="left", fontsize=13, fontweight="bold", pad=28)
+def style(ax, title, subtitle, value_axis=None):
+    """Left-aligned title and subtitle. Labeled bars need no grid or value axis."""
+    ax.set_title(title, loc="left", fontsize=14, fontweight="bold", pad=30)
     ax.annotate(subtitle, (0, 1), xycoords="axes fraction", xytext=(0, 13),
-                textcoords="offset points", fontsize=10, color=INK2, va="bottom")
-    ax.grid(axis=grid)
+                textcoords="offset points", fontsize=10.5, color=INK2, va="bottom")
+    if value_axis == "y":
+        ax.set_yticks([])
+    elif value_axis == "x":
+        ax.set_xticks([])
+        ax.spines["bottom"].set_visible(False)
 
 
 def grouped(ax, labels, series, fmt="{:.1f}"):
     """series: [(name, values, color)]; one labeled bar per value."""
-    w = 0.78 / len(series)
+    w = 0.7 / len(series)
     for i, (name, vals, color) in enumerate(series):
         xs = [x + (i - (len(series) - 1) / 2) * w for x in range(len(labels))]
-        bars = ax.bar(xs, vals, w, color=color, label=name, edgecolor="white", linewidth=1.5)
-        ax.bar_label(bars, fmt=fmt.format, padding=2, fontsize=9, color=INK)
-    ax.set_xticks(range(len(labels)), labels)
-    ax.margins(y=0.12)
+        bars = ax.bar(xs, vals, w, color=color, label=name, edgecolor="white", linewidth=2)
+        ax.bar_label(bars, fmt=fmt.format, padding=2, fontsize=10.5, color=INK)
+    ax.set_xticks(range(len(labels)), labels, fontsize=11)
+    ax.margins(y=0.1)
 
 
 def legend(fig, ax):
     h, l = ax.get_legend_handles_labels()
-    fig.legend(h, l, loc="outside lower center", ncols=len(l), fontsize=10.5, labelcolor=INK2)
+    fig.legend(h, l, loc="outside lower center", ncols=len(l), fontsize=11, labelcolor=INK2)
 
 
 def save(fig, name):
     OUT.mkdir(parents=True, exist_ok=True)
-    fig.get_layout_engine().set(w_pad=0.1, h_pad=0.08, wspace=0.06)
+    fig.get_layout_engine().set(w_pad=0.1, h_pad=0.08, wspace=0.08)
     for ext in ("png", "pdf"):
-        fig.savefig(OUT / f"{name}.{ext}", dpi=220, bbox_inches="tight")
+        fig.savefig(OUT / f"{name}.{ext}", dpi=220, bbox_inches="tight",
+                    metadata={"CreationDate": None} if ext == "pdf" else None)
     plt.close(fig)
 
 
 def fig1_single_straggler():
-    fig, axes = plt.subplots(1, 2, figsize=(10.8, 4.6), layout="constrained")
-    cases = [(4, 5), (4, 20), (8, 5), (8, 20)]
-    for ax, title, folders in (
-        (axes[0], "1-port Slingshot (emulated)", {4: "slingshot4", 8: "slingshot8"}),
-        (axes[1], "Default network", {4: "mp4-20261130T012740Z", 8: "mp8-20261130T012955Z"}),
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.3), layout="constrained")
+    for ax, title, note, folders in (
+        (axes[0], "1-port Slingshot (emulated)", "ms after a 20 ms straggler, 168 MiB · ties at 5 ms",
+         {4: "slingshot4", 8: "slingshot8"}),
+        (axes[1], "Default network", "ms after a 20 ms straggler, 168 MiB",
+         {4: "mp4-20261130T012740Z", 8: "mp8-20261130T012955Z"}),
     ):
-        runs = [load(RES / folders[n] / f"b{MIB168}-d{d}-g{n - 1}.log") for n, d in cases]
-        nccl, gen = ([median(r[a]) for r in runs] for a in ("nccl", "generated"))
-        labels = [f"{n} GPUs\n{d} ms late\n{a / b:.2f}× speedup" for (n, d), a, b in zip(cases, nccl, gen)]
+        runs = {n: load(RES / f / f"b{MIB168}-d20-g{n - 1}.log") for n, f in folders.items()}
+        nccl, gen = ([median(r[a]) for r in runs.values()] for a in ("nccl", "generated"))
+        labels = [f"{n} GPUs\n{a / b:.2f}× speedup" for n, a, b in zip(runs, nccl, gen)]
         grouped(ax, labels, [("ncclAllReduce", nccl, C_NCCL), ("StragglAR", gen, C_GEN)])
-        style(ax, title, "168 MiB · finish time after the straggler arrives")
-    axes[0].set_ylabel("ms (lower is better)")
+        style(ax, title, note, "y")
     legend(fig, axes[0])
     save(fig, "fig1_single_straggler")
 
@@ -99,44 +105,40 @@ def fig2_compiler_ablation():
     pooled = lambda *fs: median([v for f in fs for v in load(ab / f"{f}.log")["nccl"]])
     p1_4 = median(load(RES / f"mp4-20261130T012740Z/b{MIB168}-d5-g3.log")["generated"])
     panels = (
-        ("4 GPUs, default network", "168 MiB, 5 ms late", p1_4, [
-            ("Paper's handwritten code", g("p2p4-p1", "handwritten"), C_PAPER), ("Generated, P=1", p1_4, C_LIGHT),
-            ("Fused P2P, P=1", g("p2p4-p1"), C_LIGHT), ("Fused P2P, P=4", g("p2p4-p4"), C_LIGHT),
-            ("Wave, P=8", g("mp4-p8"), C_LIGHT), ("Wave, P=4", g("mp4-p4"), C_GEN),
+        ("4 GPUs, default network", [
+            ("Paper's handwritten code", g("p2p4-p1", "handwritten"), C_PAPER), ("Generated", p1_4, C_LIGHT),
+            ("Fused P2P (P=4)", g("p2p4-p4"), C_LIGHT), ("Wave (P=4)", g("mp4-p4"), C_GEN),
             ("ncclAllReduce", pooled("mp4-p4", "mp4-p8", "p2p4-p1", "p2p4-p4"), C_NCCL)]),
-        ("8 GPUs, default network", "168 MiB, 5 ms late", g("mp8-p1-topo0"), [
-            ("Generated, P=1", g("mp8-p1-topo0"), C_LIGHT), ("P=1, topology-aware", g("mp8-p1-topo1"), C_LIGHT),
-            ("Wave, P=4, topo-aware", g("mp8-p4-topo1"), C_LIGHT), ("Wave, P=8, topo-aware", g("mp8-p8-topo1"), C_GEN),
+        ("8 GPUs, default network", [
+            ("Generated", g("mp8-p1-topo0"), C_LIGHT), ("Topology-aware", g("mp8-p1-topo1"), C_LIGHT),
+            ("Topology-aware wave (P=8)", g("mp8-p8-topo1"), C_GEN),
             ("ncclAllReduce", pooled("mp8-p1-topo0", "mp8-p1-topo1", "mp8-p4-topo1", "mp8-p8-topo1"), C_NCCL)]),
     )
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.4), layout="constrained")
-    for ax, (title, note, base, rows) in zip(axes, panels):
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), layout="constrained")
+    for ax, (title, rows) in zip(axes, panels):
         names, vals, colors = zip(*rows)
-        bars = ax.barh(range(len(rows)), vals, 0.65, color=colors)
-        ax.bar_label(bars, [f"{v:.2f}" + ("" if v == base or c not in (C_LIGHT, C_GEN) else f"  ({base / v:.2f}×)")
-                            for v, c in zip(vals, colors)], padding=4, fontsize=9.5)
-        ax.set_yticks(range(len(rows)), names)
+        base = dict(zip(names, vals))["Generated"]
+        bars = ax.barh(range(len(rows)), vals, 0.62, color=colors)
+        ax.bar_label(bars, [f"{v:.2f}" + (f"  ({base / v:.2f}×)" if c == C_GEN else "")
+                            for v, c in zip(vals, colors)], padding=4, fontsize=10.5)
+        ax.set_yticks(range(len(rows)), names, fontsize=11)
         ax.tick_params(axis="y", labelcolor=INK)
         ax.invert_yaxis()
-        ax.set_xlim(0, max(vals) * 1.25)
-        ax.set_xlabel("Finish time after straggler arrives (ms, lower is better)")
-        style(ax, title, note + " · × = speedup over generated P=1", grid="x")
+        ax.set_xlim(0, max(vals) * 1.15)
+        style(ax, title, "ms after a 5 ms straggler, 168 MiB · × vs. generated", "x")
     save(fig, "fig2_compiler_ablation")
 
 
 def fig3_two_stragglers():
-    cases = (("20_20", "Together"), ("15_20", "5 ms apart"), ("10_20", "10 ms apart"), ("0_20", "One late"))
-    fig, axes = plt.subplots(1, 2, figsize=(11.6, 4.6), layout="constrained")
-    for ax, folder, title in ((axes[0], "k2-slingshot", "1-port Slingshot (emulated)"),
-                              (axes[1], "k2-default", "Default network")):
-        series = [(name, [median(load(RES / folder / f"k{k}-d{tag}.log")[alg]) for tag, _ in cases], color)
-                  for k, alg, color, name in ((1, "nccl", C_NCCL, "ncclAllReduce"),
-                                              (1, "generated", C_GEN, "StragglAR, one-straggler"),
-                                              (2, "generated", C_K2, "StragglAR, two-straggler"))]
-        grouped(ax, [l for _, l in cases], series)
-        style(ax, title, "8 GPUs, 168 MiB · finish time after the last GPU arrives")
-    axes[0].set_ylabel("ms (lower is better)")
-    legend(fig, axes[0])
+    cases = (("20_20", "Together"), ("15_20", "5 ms apart"), ("10_20", "10 ms apart"))
+    fig, ax = plt.subplots(figsize=(7.2, 4.3), layout="constrained")
+    grouped(ax, [l for _, l in cases], [
+        (name, [median(load(RES / f"k2-slingshot/k{k}-d{tag}.log")[alg]) for tag, _ in cases], color)
+        for k, alg, color, name in ((1, "nccl", C_NCCL, "ncclAllReduce"),
+                                    (1, "generated", C_GEN, "One-straggler schedule"),
+                                    (2, "generated", C_K2, "Two-straggler schedule"))])
+    style(ax, "Two late GPUs, 1-port Slingshot (emulated)", "ms after the last GPU arrives · 8 GPUs, 168 MiB", "y")
+    legend(fig, ax)
     save(fig, "fig3_two_stragglers")
 
 
@@ -146,19 +148,23 @@ def vit_steps():
         if line.startswith("STEP,"):
             c = line.split(",")
             out.setdefault(c[1], []).append(float(c[5]))
-    return [median(out["nccl"]), median(out["stragglar"])]
+    return out["nccl"], out["stragglar"]
 
 
 def fig4_training():
-    vals = vit_steps()
-    fig, ax = plt.subplots(figsize=(5.6, 4.4), layout="constrained")
-    bars = ax.bar(["Stock NCCL", "StragglAR"], vals, 0.5, color=[C_NCCL, C_GEN])
-    ax.bar_label(bars, [f"{vals[0]:.1f} ms", f"{vals[1]:.1f} ms\n{vals[0] / vals[1] - 1:+.1%} throughput"],
-                 padding=3, fontsize=10.5)
-    ax.set_xlim(-0.6, 1.6)
-    ax.margins(y=0.2)
-    ax.set_ylabel("Median step time (ms, lower is better)")
-    style(ax, "ViT-B/16 training with a 30 ms straggler", "8 GPUs · 330 MiB gradients · 1-port Slingshot (emulated)")
+    fig, ax = plt.subplots(figsize=(7.2, 4.3), layout="constrained")
+    for vals, color, name in zip(vit_steps(), (C_NCCL, C_GEN), ("Stock NCCL", "StragglAR")):
+        ax.plot(range(1, len(vals) + 1), vals, color=color, lw=2.5, marker="o", ms=6, mec="white", mew=1)
+        ax.annotate(f"{name}\nmedian {median(vals):.1f} ms", (len(vals), median(vals)), xytext=(12, 0),
+                    textcoords="offset points", va="center", fontsize=10.5)
+    ax.set_xlim(0.5, 19.2)
+    ax.set_ylim(270, 295)
+    ax.set_xticks([1, 5, 10, 15])
+    ax.set_yticks([270, 280, 290])
+    ax.grid(axis="y")
+    ax.set_xlabel("Training step")
+    style(ax, "ViT-B/16 step time with a 30 ms straggler",
+          "ms per step, axis starts at 270 · 8 GPUs, 1-port Slingshot (emulated)")
     save(fig, "fig4_training")
 
 
@@ -166,40 +172,34 @@ def fig4_training():
 # Sec. 4.1: 8.3% faster (4xA100 Perlmutter node) and >25% (8-GPU DGX), over baselines
 # reimplemented on NCCL P2P. Table 1: complexity. Table 2: training speedups over Ring.
 PAPER_SPEEDUP = {4: 1.083, 8: 1.25}
-PAPER_TRAINING = (("Llama-3.2-3B", 4.75), ("Phi-3-mini-3.8B", 4.43), ("Qwen-2.5-3B", 2.39))
+PAPER_TRAINING = (("Llama-3.2", 4.75), ("Phi-3", 4.43), ("Qwen-2.5", 2.39))
 
 
 def fig5_paper_comparison():
-    ours = lambda folder, n: (lambda r: median(r["nccl"]) / median(r["generated"]))(
-        load(RES / folder / f"b{MIB168}-d20-g{n - 1}.log"))
-    ring_over_stragglar = {n: (2 * (n - 1) / n) * (n - 1) / (n + lg - 2) for n, lg in ((4, 2), (8, 3))}
     ns = (4, 8)
-    fig, axes = plt.subplots(1, 2, figsize=(12.4, 5), layout="constrained", gridspec_kw={"width_ratios": [1.45, 1]})
+    runs = [load(RES / f"slingshot{n}" / f"b{MIB168}-d20-g{n - 1}.log") for n in ns]
+    ours = [median(r["nccl"]) / median(r["generated"]) for r in runs]
+    theory = [(2 * (n - 1) / n) * (n - 1) / (n + lg - 2) for n, lg in ((4, 2), (8, 3))]
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.4), layout="constrained", gridspec_kw={"width_ratios": [1.2, 1]})
     ax = axes[0]
-    grouped(ax, ["4 GPUs", "8 GPUs"], [
-        ("Theory vs. Ring", [ring_over_stragglar[n] for n in ns], C_REF),
-        ("Paper vs. P2P baselines", [PAPER_SPEEDUP[n] for n in ns], C_PAPER),
-        ("Ours vs. ncclAllReduce, 1-port Slingshot (emulated)", [ours(f"slingshot{n}", n) for n in ns], C_GEN),
-        ("Ours vs. ncclAllReduce, default network",
-         [ours({4: "mp4-20261130T012740Z", 8: "mp8-20261130T012955Z"}[n], n) for n in ns], C_LIGHT)], "{:.2f}×")
+    grouped(ax, ["4 GPUs", "8 GPUs"], [("Theory (vs. Ring)", theory, C_REF),
+                                       ("Paper (vs. P2P baselines)", [PAPER_SPEEDUP[n] for n in ns], C_PAPER),
+                                       ("Ours (vs. ncclAllReduce)", ours, C_GEN)], "{:.2f}×")
     for t in ax.texts:  # the paper reports the 8-GPU result as a lower bound
         if t.get_text() == "1.25×":
             t.set_text(">1.25×")
-    ax.axhline(1, color=INK2, lw=1.2, ls=(0, (4, 3)))
-    ax.set_ylabel("Speedup over baseline (higher is better)")
-    style(ax, "AllReduce speedup", "Straggler late enough to hide the ReduceScatter · ours: 168 MiB, 20 ms late")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), ncols=2, fontsize=9.5, labelcolor=INK2)
+    ax.axhline(1, color=INK2, lw=1, ls=(0, (4, 3)))
+    style(ax, "AllReduce speedup", "Ours: 1-port Slingshot (emulated), 168 MiB, 20 ms late", "y")
 
-    nccl, strag = vit_steps()
-    names = [f"{m}\n(paper)" for m, _ in PAPER_TRAINING] + ["ViT-B/16\n(ours)"]
+    nccl, strag = map(median, vit_steps())
+    names = [m for m, _ in PAPER_TRAINING] + ["ViT-B/16"]
     vals = [v for _, v in PAPER_TRAINING] + [(nccl / strag - 1) * 100]
     ax = axes[1]
     bars = ax.bar(names, vals, 0.6, color=[C_PAPER] * 3 + [C_GEN])
-    ax.bar_label(bars, [f"{v:.2f}%" for v in vals], padding=3, fontsize=9.5)
-    ax.margins(y=0.12)
-    ax.tick_params(axis="x", labelsize=9)
-    ax.set_ylabel("Training speedup (%)")
-    style(ax, "End-to-end training speedup", "8 GPUs · paper: natural stragglers; ours: 30 ms injected")
+    ax.bar_label(bars, [f"{v:.2f}%" for v in vals], padding=3, fontsize=10.5)
+    ax.margins(y=0.1)
+    style(ax, "Training speedup", "Paper: natural stragglers · ours: 30 ms injected", "y")
+    legend(fig, axes[0])
     save(fig, "fig5_paper_comparison")
 
 
