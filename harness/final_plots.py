@@ -240,10 +240,63 @@ def plot5_straggler_remap():
     save(fig, "plot5_straggler_remap")
 
 
+def plot6_vit_training():
+    def load_train(path):
+        steps, times, losses = {"nccl": [], "stragglar": []}, {"nccl": [], "stragglar": []}, {"nccl": [], "stragglar": []}
+        for line in Path(path).read_text().splitlines():
+            if line.startswith("STEP,"):
+                c = line.split(",")
+                alg = c[1]
+                steps[alg].append(int(c[2]) + 1)
+                times[alg].append(float(c[5]))
+                losses[alg].append(float(c[6]))
+        return steps, times, losses
+
+    _, t0, _ = load_train(ROOT / "results/train-vit_b_16-slingshot/d0.log")
+    s30, t30, l30 = load_train(ROOT / "results/train-vit_b_16-slingshot/d30.log")
+
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.0), constrained_layout=True)
+
+    # Left: median step time at 0 ms vs 30 ms delay
+    x = np.arange(2)
+    w = 0.34
+    y_nccl = [median(t0["nccl"]), median(t30["nccl"])]
+    y_strag = [median(t0["stragglar"]), median(t30["stragglar"])]
+    b1 = axes[0].bar(x - w / 2, y_nccl, w, color=C_NCCL, label="Stock NCCL")
+    b2 = axes[0].bar(x + w / 2, y_strag, w, color=C_OPT, label="Compiled StragglAR")
+    for bars in (b1, b2):
+        for bar in bars:
+            h = bar.get_height()
+            axes[0].text(bar.get_x() + bar.get_width() / 2, h + 1.5, f"{h:.1f} ms", ha="center", va="bottom", fontsize=9)
+    axes[0].set_xticks(x, ["0 ms delay\n(no straggler)", "30 ms delay\n(rank 7 late)"])
+    axes[0].set_ylim(0, 325)
+    axes[0].set_ylabel("Median step time (ms, lower is better)")
+    axes[0].set_title("8-GPU ViT-B/16 Step Time (330 MiB grads, 1-Port Slingshot)")
+    axes[0].grid(axis="y", alpha=0.25)
+    axes[0].legend(loc="upper left")
+    axes[0].annotate("−9.4 ms/step (+3.4% img/s)\n−60% straggler penalty",
+                     xy=(1 + w / 2, y_strag[1]), xytext=(0.45, 295),
+                     fontsize=8.5, fontweight="bold", color="#0F766E",
+                     arrowprops=dict(arrowstyle="->", color="#0F766E", lw=1.2))
+
+    # Right: training loss curve at 30 ms delay
+    max_diff = max(abs(a - b) for a, b in zip(l30["nccl"], l30["stragglar"]))
+    axes[1].plot(s30["nccl"], l30["nccl"], color=C_NCCL, lw=2.4, label="Stock NCCL")
+    axes[1].plot(s30["stragglar"], l30["stragglar"], color=C_OPT, lw=1.8, linestyle="--",
+                 marker="o", markersize=4.5, label="Compiled StragglAR")
+    axes[1].set_xlabel("Training step")
+    axes[1].set_ylabel("Cross-entropy loss")
+    axes[1].set_title(f"ViT-B/16 Loss Convergence (max diff = {max_diff:.2e})")
+    axes[1].grid(alpha=0.25)
+    axes[1].legend()
+    save(fig, "plot6_vit_training")
+
+
 if __name__ == "__main__":
     plot1_default_scaling()
     plot2_compiler_ablation()
     plot3_slingshot_scaling()
     plot4_two_stragglers()
     plot5_straggler_remap()
-    print(f"Wrote 5 PNG+PDF poster plots to {OUT}")
+    plot6_vit_training()
+    print(f"Wrote 6 PNG+PDF poster plots to {OUT}")
