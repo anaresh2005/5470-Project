@@ -30,10 +30,23 @@ def load_lib(path):
     return lib
 
 
-def run_benchmark(lib, alg, rank, world_size, slow_rank, batch_size, steps, warmups, delay_ms, seed):
+def build_model(name):
+    builders = {
+        "resnet50": models.resnet50,
+        "resnet152": models.resnet152,
+        "vit_b_16": models.vit_b_16,
+        "vit_l_16": models.vit_l_16,
+        "convnext_large": models.convnext_large,
+    }
+    if name not in builders:
+        raise ValueError(f"unknown model {name!r} (choose from {', '.join(builders)})")
+    return builders[name](weights=None).cuda()
+
+
+def run_benchmark(lib, model_name, alg, rank, world_size, slow_rank, batch_size, steps, warmups, delay_ms, seed):
     torch.manual_seed(seed)
     torch.cuda.manual_seed(seed)
-    model = models.resnet50(weights=None).cuda()
+    model = build_model(model_name)
     # Broadcast initial weights from rank 0 so all ranks & both algorithms start identically.
     for p in model.parameters():
         cpu_p = p.detach().cpu()
@@ -47,6 +60,8 @@ def run_benchmark(lib, alg, rank, world_size, slow_rank, batch_size, steps, warm
 
     opt = torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.9)
     crit = nn.CrossEntropyLoss()
+    stream = torch.cuda.Stream()
+    stream_ptr = ctypes.c_void_p(stream.cuda_stream)
 
     # Deterministic per-rank synthetic ImageNet-sized batch (224x224x3).
     gen = torch.Generator(device="cuda").manual_seed(seed + rank)
@@ -61,34 +76,34 @@ def run_benchmark(lib, alg, rank, world_size, slow_rank, batch_size, steps, warm
         dist.barrier()
         t0 = time.perf_counter()
 
-        opt.zero_grad(set_to_none=False)
-        loss = crit(model(x), y)
-        loss.backward()
+        with torch.cuda.stream(stream):
+            opt.zero_grad(set_to_none=False)
+            loss = crit(model(x), y)
+            loss.backward()
 
-        stream_ptr = ctypes.c_void_p(torch.cuda.current_stream().cuda_stream)
-        if rank == slow_rank and delay_ms > 0:
-            lib.stragglar_gpu_sleep(delay_ms, stream_ptr)
+            if rank == slow_rank and delay_ms > 0:
+                lib.stragglar_gpu_sleep(delay_ms, stream_ptr)
 
-        # Pack gradients -> AllReduce -> unpack.
-        off = 0
-        for p in params:
-            n = p.numel()
-            grad_buf[off : off + n].copy_(p.grad.view(-1))
-            off += n
-        if pad:
-            grad_buf[total_elems:].zero_()
+            # Pack gradients -> AllReduce -> unpack.
+            off = 0
+            for p in params:
+                n = p.numel()
+                grad_buf[off : off + n].copy_(p.grad.view(-1))
+                off += n
+            if pad:
+                grad_buf[total_elems:].zero_()
 
-        sync_fn(ctypes.c_void_p(grad_buf.data_ptr()), total_elems + pad, stream_ptr)
-        grad_buf.mul_(1.0 / world_size)
+            sync_fn(ctypes.c_void_p(grad_buf.data_ptr()), total_elems + pad, stream_ptr)
+            grad_buf.mul_(1.0 / world_size)
 
-        off = 0
-        for p in params:
-            n = p.numel()
-            p.grad.view(-1).copy_(grad_buf[off : off + n])
-            off += n
+            off = 0
+            for p in params:
+                n = p.numel()
+                p.grad.view(-1).copy_(grad_buf[off : off + n])
+                off += n
 
-        opt.step()
-        torch.cuda.synchronize()
+            opt.step()
+        stream.synchronize()
         local_ms = (time.perf_counter() - t0) * 1000.0
         t_tensor = torch.tensor([local_ms], dtype=torch.float64)
         dist.all_reduce(t_tensor, op=dist.ReduceOp.MAX)
@@ -106,10 +121,11 @@ def run_benchmark(lib, alg, rank, world_size, slow_rank, batch_size, steps, warm
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--lib", default="build/libstragglar_mp8.so")
+    ap.add_argument("--model", default="vit_b_16")
     ap.add_argument("--batch-size", type=int, default=32)
     ap.add_argument("--steps", type=int, default=15)
     ap.add_argument("--warmups", type=int, default=5)
-    ap.add_argument("--delay-ms", type=float, default=20.0)
+    ap.add_argument("--delay-ms", type=float, default=30.0)
     ap.add_argument("--slow-rank", type=int, default=7)
     ap.add_argument("--seed", type=int, default=5470)
     args = ap.parse_args()
@@ -151,17 +167,17 @@ def main():
         print("kind,algorithm,step,batch_per_gpu,delay_ms,step_ms,loss", flush=True)
 
     nccl_ms, nccl_loss, n_params = run_benchmark(
-        lib, "nccl", rank, world_size, args.slow_rank, args.batch_size, args.steps, args.warmups, args.delay_ms, args.seed
+        lib, args.model, "nccl", rank, world_size, args.slow_rank, args.batch_size, args.steps, args.warmups, args.delay_ms, args.seed
     )
     strag_ms, strag_loss, _ = run_benchmark(
-        lib, "stragglar", rank, world_size, args.slow_rank, args.batch_size, args.steps, args.warmups, args.delay_ms, args.seed
+        lib, args.model, "stragglar", rank, world_size, args.slow_rank, args.batch_size, args.steps, args.warmups, args.delay_ms, args.seed
     )
 
     if rank == 0:
         m_nccl, m_strag = median(nccl_ms), median(strag_ms)
         max_loss_diff = max(abs(a - b) for a, b in zip(nccl_loss, strag_loss))
         global_bs = args.batch_size * world_size
-        print(f"SUMMARY,resnet50,params={n_params},grad_mib={n_params*4/2**20:.2f},delay_ms={args.delay_ms:g},"
+        print(f"SUMMARY,{args.model},params={n_params},grad_mib={n_params*4/2**20:.2f},delay_ms={args.delay_ms:g},"
               f"nccl_ms={m_nccl:.3f},stragglar_ms={m_strag:.3f},speedup={m_nccl/m_strag:.4f},"
               f"nccl_img_s={global_bs/(m_nccl/1e3):.1f},stragglar_img_s={global_bs/(m_strag/1e3):.1f},"
               f"max_loss_diff={max_loss_diff:.3e}", flush=True)

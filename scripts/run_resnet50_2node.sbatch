@@ -23,13 +23,14 @@ export LD_LIBRARY_PATH="${NCCL_HOME}/lib:${LD_LIBRARY_PATH:-}"
 export NCCL_P2P_DISABLE=${NCCL_P2P_DISABLE:-1}
 export NCCL_SHM_DISABLE=${NCCL_SHM_DISABLE:-1}
 
-OUT=${OUT:-results/resnet50-slingshot}
+MODEL=${MODEL:-vit_b_16}
+OUT=${OUT:-results/train-${MODEL}-slingshot}
 mkdir -p "$OUT"
-{ date -u; git rev-parse HEAD; env | sort | grep -E '^(NCCL_|SLURM_JOB_|MASTER_)'; } > "$OUT/metadata.txt"
+{ date -u; git rev-parse HEAD; echo "MODEL=$MODEL"; env | sort | grep -E '^(NCCL_|SLURM_JOB_|MASTER_)'; } > "$OUT/metadata.txt"
 
-for delay in ${DELAYS:-0 20}; do
+for delay in ${DELAYS:-0 30}; do
   srun --gpu-bind=none --cpu-bind=cores python3 train/bench_resnet50.py \
-    --batch-size "${BATCH_SIZE:-32}" --steps "${STEPS:-15}" --warmups "${WARMUPS:-5}" \
+    --model "$MODEL" --batch-size "${BATCH_SIZE:-32}" --steps "${STEPS:-15}" --warmups "${WARMUPS:-5}" \
     --delay-ms "$delay" --slow-rank "${SLOW_RANK:-7}" | tee "$OUT/d${delay}.log"
 done
 echo "Results saved to $OUT"
