@@ -102,19 +102,16 @@ def fig1_single_straggler():
 def fig2_compiler_ablation():
     ab = RES / "ablation"
     g = lambda f, alg="generated": median(load(ab / f"{f}.log")[alg])
-    pooled = lambda *fs: median([v for f in fs for v in load(ab / f"{f}.log")["nccl"]])
     p1_4 = median(load(RES / f"mp4-20261130T012740Z/b{MIB168}-d5-g3.log")["generated"])
     panels = (
         ("4 GPUs, default network", [
             ("Paper's handwritten code", g("p2p4-p1", "handwritten"), C_PAPER), ("Generated", p1_4, C_LIGHT),
-            ("Fused P2P (P=4)", g("p2p4-p4"), C_LIGHT), ("Wave (P=4)", g("mp4-p4"), C_GEN),
-            ("ncclAllReduce", pooled("mp4-p4", "mp4-p8", "p2p4-p1", "p2p4-p4"), C_NCCL)]),
+            ("Fused P2P (P=4)", g("p2p4-p4"), C_LIGHT), ("Wave (P=4)", g("mp4-p4"), C_GEN)]),
         ("8 GPUs, default network", [
             ("Generated", g("mp8-p1-topo0"), C_LIGHT), ("Topology-aware", g("mp8-p1-topo1"), C_LIGHT),
-            ("Topology-aware wave (P=8)", g("mp8-p8-topo1"), C_GEN),
-            ("ncclAllReduce", pooled("mp8-p1-topo0", "mp8-p1-topo1", "mp8-p4-topo1", "mp8-p8-topo1"), C_NCCL)]),
+            ("Topology-aware wave (P=8)", g("mp8-p8-topo1"), C_GEN)]),
     )
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), layout="constrained")
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.3), layout="constrained")
     for ax, (title, rows) in zip(axes, panels):
         names, vals, colors = zip(*rows)
         base = dict(zip(names, vals))["Generated"]
