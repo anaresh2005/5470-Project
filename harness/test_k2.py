@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +20,7 @@ from simulate_k2 import simulate, stragglers_of  # noqa: E402
 from synth_k2 import synthesize  # noqa: E402
 from timing_k2 import Model, finish_times, load_irs, run_timed  # noqa: E402
 from test_contract import pattern  # noqa: E402
-from test_mp_codegen import parse_mp_cu  # noqa: E402
+from test_mp_codegen import parse_mp_cu, slice_bounds  # noqa: E402
 
 ONE = [ROOT / f"ir/n{n}.json" for n in (4, 8, 16)]
 TWO = sorted((ROOT / "ir/k2").glob("n*_*.json"))
@@ -32,6 +33,9 @@ ROUNDS = {  # (n, strategy) -> rounds in the committed schedule
 
 def load(path):
     return json.loads(Path(path).read_text())
+
+
+UP_TO_8 = [path for path in TWO if load(path)["n"] <= 8]  # n=16 is slow to replay
 
 
 def run_script(*args):
@@ -233,50 +237,87 @@ class TimingModelTests(unittest.TestCase):
         self.assertGreater(after["interleaved"], after["one-late"])
 
 
-class CodegenTests(unittest.TestCase):
-    """The existing code generator already accepts the two-straggler IR."""
+def clashes(ops):
+    """Pairs of transfers in one round where one reads or changes a chunk the other changes."""
+    found = []
+    for a in ops:
+        for b in ops:
+            if a is b:
+                continue
+            # the two halves of an exchange read and change the same two chunks on purpose
+            exchange = (a["op"] == b["op"] == "add"
+                        and (a["src"], a["dst"], a["chunk"]) == (b["dst"], b["src"], b["chunk"]))
+            changed = (b["dst"], b["chunk"])
+            if not exchange and changed in ((a["src"], a["chunk"]), (a["dst"], a["chunk"])):
+                found.append((a, b))
+    return found
 
-    def execute(self, cu_path, n, chunk, slow1, slow2, seed=5470):
+
+class CodegenTests(unittest.TestCase):
+    """compiler/codegen.py accepts the two-straggler IR as it is, with or without --pipeline."""
+
+    def generate(self, tmp, path, pipeline):
+        cu = Path(tmp) / f"{path.stem}_mp_p{pipeline}.cu"
+        made = run_script("compiler/codegen.py", "--mp", "--pipeline", str(pipeline),
+                          str(path.relative_to(ROOT)), str(cu))
+        self.assertEqual(made.returncode, 0, made.stderr)
+        return cu
+
+    def execute(self, cu_path, n, chunk, slow1, slow2, pipeline=1, seed=5470):
+        """Replay the generated ncclSend/ncclRecv/reduce_add on the CPU.
+
+        The same replay as test_mp_codegen.execute_mp, but for two late GPUs:
+        the on-time ranks become logical 0..n-3, there are n-2 chunks, and the
+        ReduceScatter runs among the on-time ranks only.
+        """
         m = n - 2
-        l2p = [p for p in range(n) if p not in (slow1, slow2)] + [slow1, slow2]
-        bufs = [[pattern(p, i, seed) for i in range(m * chunk)] for p in range(n)]
-        expected = [sum(bufs[p][i] for p in range(n)) for i in range(m * chunk)]
+        l2p = [r for r in range(n) if r not in (slow1, slow2)] + [slow1, slow2]
+        offs, lens = slice_bounds(chunk, pipeline)
+        bufs = [[pattern(r, i, seed) for i in range(m * chunk)] for r in range(n)]
+        expected = [sum(bufs[r][i] for r in range(n)) for i in range(m * chunk)]
         fast = [bufs[l2p[l]][:] for l in range(m)]
-        for l in range(m):  # ReduceScatter among the on-time ranks, chunk l to logical rank l
+        for l in range(m):
             bufs[l2p[l]][l * chunk:(l + 1) * chunk] = [
                 sum(fast[j][i] for j in range(m)) for i in range(l * chunk, (l + 1) * chunk)]
-        # same replay of the generated ncclSend/ncclRecv/reduce_add as test_mp_codegen.execute_mp
+
+        def span(c, s):
+            start = c * chunk + offs[s]
+            return slice(start, start + lens[s])
+
         for ops in parse_mp_cu(cu_path):
-            sent = {(l2p[l], l2p[dst]): bufs[l2p[l]][c * chunk:(c + 1) * chunk]
-                    for l, (sends, _, _) in ops.items() for c, dst in sends}
-            temp, writes, matched = {}, {}, set()
+            # NCCL matches the sends and recvs of one (src, dst) pair in order
+            queues = defaultdict(list)
+            for l, (sends, _, _) in ops.items():
+                for c, s, dst in sends:
+                    if lens[s]:
+                        queues[(l2p[l], l2p[dst])].append(bufs[l2p[l]][span(c, s)])
+            temp, writes = {}, {}
             for l, (_, recvs, _) in ops.items():
-                for c, src in recvs:
-                    key = (l2p[src], l2p[l])
-                    self.assertIn(key, sent)
-                    matched.add(key)
+                for c, s, src in recvs:
+                    if not lens[s]:
+                        continue
+                    queue = queues[(l2p[src], l2p[l])]
+                    self.assertTrue(queue, "recv without a matching send")
                     if c is None:
-                        temp[l2p[l]] = sent[key]
+                        self.assertNotIn((l2p[l], s), temp)
+                        temp[(l2p[l], s)] = queue.pop(0)
                     else:
-                        writes[(l2p[l], c)] = sent[key]
-            self.assertEqual(matched, set(sent))
-            for (p, c), data in writes.items():
-                bufs[p][c * chunk:(c + 1) * chunk] = data
+                        writes[(l2p[l], c, s)] = queue.pop(0)
+            self.assertFalse(any(queues.values()), "send without a matching recv")
+            for (rank, c, s), data in writes.items():
+                bufs[rank][span(c, s)] = data
             for l, (_, _, adds) in ops.items():
-                for c in adds:
-                    bufs[l2p[l]][c * chunk:(c + 1) * chunk] = [
-                        a + b for a, b in zip(bufs[l2p[l]][c * chunk:(c + 1) * chunk], temp[l2p[l]])]
+                for c, s in adds:
+                    if lens[s]:
+                        bufs[l2p[l]][span(c, s)] = [
+                            a + b for a, b in zip(bufs[l2p[l]][span(c, s)], temp[(l2p[l], s)])]
         return bufs, expected
 
     def test_generated_code_for_every_pair_of_late_gpus(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for path in TWO:
+            for path in UP_TO_8:
                 n = load(path)["n"]
-                if n > 8:
-                    continue
-                cu = Path(tmp) / (path.stem + "_mp.cu")
-                made = run_script("compiler/codegen.py", "--mp", str(path.relative_to(ROOT)), str(cu))
-                self.assertEqual(made.returncode, 0, made.stderr)
+                cu = self.generate(tmp, path, 1)
                 for slow1 in range(n):
                     for slow2 in range(n):
                         if slow1 == slow2:
@@ -284,6 +325,28 @@ class CodegenTests(unittest.TestCase):
                         with self.subTest(ir=path.name, slow1=slow1, slow2=slow2):
                             bufs, expected = self.execute(cu, n, 3, slow1, slow2)
                             self.assertTrue(all(b == expected for b in bufs))
+
+    def test_wave_pipelined_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for path in UP_TO_8:
+                n = load(path)["n"]
+                for pipeline in (4, 8):
+                    cu = self.generate(tmp, path, pipeline)
+                    for slow1, slow2 in ((n - 2, n - 1), (n - 1, 0), (0, 1)):
+                        for chunk in (5, 13, 16):  # 5 leaves some of the 8 slices empty
+                            with self.subTest(ir=path.name, pipeline=pipeline, slow1=slow1, slow2=slow2, chunk=chunk):
+                                bufs, expected = self.execute(cu, n, chunk, slow1, slow2, pipeline)
+                                self.assertTrue(all(b == expected for b in bufs))
+
+    def test_no_chunk_is_read_and_changed_in_one_round(self):
+        # What the fused --p2p backend needs, since it reads a peer's buffer in place.
+        read_while_changed = [{"src": 0, "dst": 1, "chunk": 0, "op": "write"},
+                              {"src": 2, "dst": 0, "chunk": 0, "op": "add"}]
+        self.assertTrue(clashes(read_while_changed))
+        for path in TWO:
+            for i, ops in enumerate(load(path)["rounds"]):
+                with self.subTest(ir=path.name, round=i):
+                    self.assertEqual(clashes(ops), [])
 
 
 if __name__ == "__main__":
