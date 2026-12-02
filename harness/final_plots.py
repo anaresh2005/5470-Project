@@ -185,30 +185,28 @@ def fig4_training():
                 out.setdefault(c[1], []).append(float(c[5]))
         return out
 
-    fig, axes = plt.subplots(1, 2, figsize=(10.2, 4.7), layout="constrained")
-    # The ResNet run predates the benchmark's dedicated-CUDA-stream change (d18c1f8).
-    for ax, folder, delay, title, note in (
-        (axes[0], "train-vit_b_16-slingshot", 30, "ViT-B/16", "330 MiB gradients"),
-        (axes[1], "resnet50-slingshot", 20, "ResNet-50", "97 MiB gradients · earlier benchmark version"),
-    ):
-        d0, d1 = steps(RES / folder / "d0.log"), steps(RES / folder / f"d{delay}.log")
-        meds = {}
-        for alg, color, label in (("nccl", C_NCCL, "Stock NCCL"), ("stragglar", C_GEN, "Compiled StragglAR")):
-            meds[alg] = point_line(ax, [0, 1], [d0[alg], d1[alg]], color, label)
-        for x, ha, off in ((0, "right", -10), (1, "left", 10)):
-            for alg in meds:
-                ax.annotate(f"{meds[alg][x]:.1f}", (x, meds[alg][x]), xytext=(off, 0),
-                            textcoords="offset points", ha=ha, va="center", fontsize=10)
-        gain = meds["nccl"][1] / meds["stragglar"][1] - 1
-        ax.annotate(f"StragglAR throughput with straggler: {gain:+.1%}".replace("-", "−"), (0.03, 0.95),
-                    xycoords="axes fraction", va="top", fontsize=10.5, fontweight="bold")
-        lo, hi = ax.get_ylim()
-        ax.set_ylim(lo, hi + (hi - lo) * 0.2)
-        ax.set_xlim(-0.3, 1.3)
-        ax.set_xticks([0, 1], ["No straggler", f"Rank 7 late by {delay} ms"])
-        style(ax, title, "8 GPUs · " + note)
-    axes[0].set_ylabel("Median step time (ms, lower is better)\naxis does not start at zero")
-    legend(fig, axes[0], 2, "1-port Slingshot (emulated) · Median of 15 steps; whiskers show min–max")
+    delay = 30
+    folder = RES / "train-vit_b_16-slingshot"
+    d0, d1 = steps(folder / "d0.log"), steps(folder / f"d{delay}.log")
+    fig, ax = plt.subplots(figsize=(6.4, 4.7), layout="constrained")
+    meds = {}
+    for alg, color, label in (("nccl", C_NCCL, "Stock NCCL"), ("stragglar", C_GEN, "Compiled StragglAR")):
+        meds[alg] = point_line(ax, [0, 1], [d0[alg], d1[alg]], color, label)
+    for x, ha, off in ((0, "right", -10), (1, "left", 10)):
+        for alg in meds:
+            ax.annotate(f"{meds[alg][x]:.1f}", (x, meds[alg][x]), xytext=(off, 0),
+                        textcoords="offset points", ha=ha, va="center", fontsize=10)
+    gain = meds["nccl"][1] / meds["stragglar"][1] - 1
+    ax.annotate(f"StragglAR throughput with straggler: {gain:+.1%}".replace("-", "−"), (0.03, 0.95),
+                xycoords="axes fraction", va="top", fontsize=10.5, fontweight="bold",
+                bbox={"facecolor": "white", "edgecolor": "none", "pad": 2})
+    lo, hi = ax.get_ylim()
+    ax.set_ylim(lo, hi + (hi - lo) * 0.2)
+    ax.set_xlim(-0.3, 1.3)
+    ax.set_xticks([0, 1], ["No straggler", f"Rank 7 late by {delay} ms"])
+    style(ax, "ViT-B/16 training step time", "8 GPUs · 330 MiB gradients")
+    ax.set_ylabel("Median step time (ms, lower is better)\naxis does not start at zero")
+    legend(fig, ax, 2, "1-port Slingshot (emulated) · Median of 15 steps; whiskers show min–max")
     save(fig, "fig4_training")
 
 
