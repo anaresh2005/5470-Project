@@ -194,10 +194,44 @@ def fig5_paper_comparison():
     save(fig, "fig5_paper_comparison")
 
 
+def fig6_pipelining_returns():
+    """Diminishing returns of wave pipelining, styled to match the poster's own charts."""
+    teals = ("#a8dcd5", "#3fb5a6", "#0b8073")  # P = 1, 4, 8 (light to dark)
+    ab = RES / "ablation"
+    gen = lambda p: median(load(p)["generated"])
+    groups = {  # P -> ms after a 5 ms straggler, 168 MiB, default (NVLink) network
+        "4 GPUs": {1: gen(RES / f"mp4-20261130T012740Z/b{MIB168}-d5-g3.log"),
+                   4: gen(ab / "mp4-p4.log"), 8: gen(ab / "mp4-p8.log")},
+        "8 GPUs": {1: gen(ab / "mp8-p1-topo1.log"), 4: gen(ab / "mp8-p4-topo1.log"),
+                   8: gen(ab / "mp8-p8-topo1.log")},
+    }
+    fig, ax = plt.subplots(figsize=(6.4, 4.2), layout="constrained")
+    w = 0.26
+    for i, p in enumerate((1, 4, 8)):
+        xs = [x + (i - 1) * w for x in range(len(groups))]
+        vals = [g[p] for g in groups.values()]
+        bars = ax.bar(xs, vals, w * 0.92, color=teals[i], label="No pipelining" if p == 1 else f"{p} slices")
+        labels = [f"{v:.2f}" if p == 1 else f"{v:.2f}\n{g[1] / v:.2f}×" for v, g in zip(vals, groups.values())]
+        ax.bar_label(bars, labels, padding=3, fontsize=10, color=INK, linespacing=1.15)
+    ax.set_xticks(range(len(groups)), list(groups), fontsize=12, fontweight="bold")
+    ax.tick_params(axis="x", labelcolor=INK)
+    ax.set_yticks([])
+    ax.set_ylim(0, max(v for g in groups.values() for v in g.values()) * 1.22)
+    ax.spines["bottom"].set_color("#bdbdbd")
+    ax.set_title("Pipelining: time to finish after the late GPU arrives (ms)",
+                 fontsize=12.5, fontweight="bold", pad=8)
+    fig.legend(*ax.get_legend_handles_labels(), loc="outside upper center", ncols=3,
+               fontsize=10, handlelength=1, handleheight=1, labelcolor=INK)
+    fig.text(0.5, -0.01, "One GPU 5 ms late · 168 MiB · median of 10 runs · NVLink · × vs. no pipelining",
+             ha="center", va="top", fontsize=9, color=MUTED)
+    save(fig, "fig6_pipelining_returns")
+
+
 if __name__ == "__main__":
     fig1_single_straggler()
     fig2_compiler_ablation()
     fig3_two_stragglers()
     fig4_training()
     fig5_paper_comparison()
-    print(f"Wrote 5 PNG+PDF poster figures to {OUT}")
+    fig6_pipelining_returns()
+    print(f"Wrote 6 PNG+PDF poster figures to {OUT}")
