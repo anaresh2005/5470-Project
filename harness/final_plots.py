@@ -195,37 +195,73 @@ def fig5_paper_comparison():
 
 
 def fig6_pipelining_returns():
-    """Diminishing returns of wave pipelining, styled to match the poster's own charts."""
+    """Diminishing returns of wave pipelining, drawn to match the poster's own bar charts.
+
+    Laid out in poster points (1 unit = 1 pt, y grows down) with the poster's measured
+    geometry and type, so the PDF drops onto the poster at 100% with no rescaling.
+    """
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.patches import Rectangle
+
+    fonts = Path(__file__).resolve().parent / "fonts"
+    reg = lambda size: FontProperties(fname=fonts / "IBMPlexSans-Regular.ttf", size=size)
+    bold = lambda size: FontProperties(fname=fonts / "IBMPlexSans-Bold.ttf", size=size)
+    ink, caption_ink, base_ink = "#141414", "#4d4d4d", "#9aa3ad"
     # Poster palette (blue #3358c4 = NCCL is left out: every bar here is our code).
-    colors = ("#9e9e99", "#b9821a", "#0a9a92")  # P = 1, 4, 8: gray, gold, teal
+    series = (("No pipelining", 1, "#9e9e99"), ("4 slices", 4, "#b9821a"), ("8 slices", 8, "#0a9a92"))
+
     ab = RES / "ablation"
-    gen = lambda p: median(load(p)["generated"])
+    gen = lambda f: median(load(f)["generated"])
     groups = {  # P -> ms after a 5 ms straggler, 168 MiB, default (NVLink) network
         "4 GPUs": {1: gen(RES / f"mp4-20261130T012740Z/b{MIB168}-d5-g3.log"),
                    4: gen(ab / "mp4-p4.log"), 8: gen(ab / "mp4-p8.log")},
         "8 GPUs": {1: gen(ab / "mp8-p1-topo1.log"), 4: gen(ab / "mp8-p4-topo1.log"),
                    8: gen(ab / "mp8-p8-topo1.log")},
     }
-    fig, ax = plt.subplots(figsize=(6.4, 4.2), layout="constrained")
-    w = 0.26
-    for i, p in enumerate((1, 4, 8)):
-        xs = [x + (i - 1) * w for x in range(len(groups))]
-        vals = [g[p] for g in groups.values()]
-        bars = ax.bar(xs, vals, w * 0.92, color=colors[i], label="No pipelining" if p == 1 else f"{p} slices")
-        labels = [f"{v:.2f}" if p == 1 else f"{v:.2f}\n{g[1] / v:.2f}×" for v, g in zip(vals, groups.values())]
-        ax.bar_label(bars, labels, padding=3, fontsize=10, color=INK, linespacing=1.15)
-    ax.set_xticks(range(len(groups)), list(groups), fontsize=12, fontweight="bold")
-    ax.tick_params(axis="x", labelcolor=INK)
-    ax.set_yticks([])
-    ax.set_ylim(0, max(v for g in groups.values() for v in g.values()) * 1.22)
-    ax.spines["bottom"].set_color("#bdbdbd")
-    ax.set_title("Pipelining: time to finish after the late GPU arrives (ms)",
-                 fontsize=12.5, fontweight="bold", pad=8)
-    fig.legend(*ax.get_legend_handles_labels(), loc="outside upper center", ncols=3,
-               fontsize=10, handlelength=1, handleheight=1, labelcolor=INK)
-    fig.text(0.5, -0.01, "One GPU 5 ms late · 168 MiB · median of 10 runs · NVLink · × vs. no pipelining",
-             ha="center", va="top", fontsize=9, color=MUTED)
-    save(fig, "fig6_pipelining_returns")
+
+    W, H = 911.0, 410.0  # same footprint as the poster's "Time to finish" chart
+    fig = plt.figure(figsize=(W / 72, H / 72))
+    ax = fig.add_axes((0, 0, 1, 1))
+    ax.set_xlim(0, W)
+    ax.set_ylim(H, 0)
+    ax.axis("off")
+
+    # Poster geometry: 115.2 pt bars, 14.4 pt gaps, tallest bar 183.6 pt, baseline at y=320.4.
+    bar_w, gap, tallest, base_y = 115.2, 14.4, 183.6, 320.4
+    scale = tallest / max(v for g in groups.values() for v in g.values())
+    for gx, (name, vals) in zip((227.7, 683.1), groups.items()):
+        ax.plot([gx - 213.3, gx + 213.3], [base_y, base_y], color=base_ink, lw=2.1, solid_capstyle="butt")
+        x = gx - (len(series) * bar_w + (len(series) - 1) * gap) / 2
+        for _, p, color in series:
+            h = vals[p] * scale
+            ax.add_patch(Rectangle((x, base_y - h), bar_w, h, color=color, lw=0))
+            ax.text(x + bar_w / 2, base_y - h - 11, f"{vals[p]:.1f}", fontproperties=reg(26.5),
+                    color=ink, ha="center", va="baseline")
+            x += bar_w + gap
+        ax.text(gx, 362.6, name, fontproperties=bold(29.5), color=ink, ha="center", va="baseline")
+
+    # Legend: 24.5 pt swatches, 12.5 pt to the label, 47 pt between entries, centered.
+    renderer = fig.canvas.get_renderer()
+    widths = [ax.text(0, 0, lbl, fontproperties=reg(23)).get_window_extent(renderer).width * 72 / fig.dpi
+              for lbl, _, _ in series]
+    for t in ax.texts[-len(series):]:
+        t.remove()
+    x = (W - sum(24.5 + 12.5 + w for w in widths) - 47 * (len(series) - 1)) / 2
+    for (lbl, _, color), w in zip(series, widths):
+        ax.add_patch(Rectangle((x, 5), 24.5, 24.5, color=color, lw=0))
+        ax.text(x + 37, 28.8, lbl, fontproperties=reg(23), color=ink, va="baseline")
+        x += 24.5 + 12.5 + w + 47
+
+    ax.text(W / 2, 78.7, "Pipelining: time after the late GPU arrives (ms, lower is better)",
+            fontproperties=bold(28.5), color=ink, ha="center", va="baseline")
+    ax.text(W / 2, 401.3, "One GPU 5 ms late · 168 MiB · median of 10 runs · NVLink",
+            fontproperties=reg(21), color=caption_ink, ha="center", va="baseline")
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    for ext in ("png", "pdf"):
+        fig.savefig(OUT / f"fig6_pipelining_returns.{ext}", dpi=220,
+                    metadata={"CreationDate": None} if ext == "pdf" else None)
+    plt.close(fig)
 
 
 if __name__ == "__main__":
