@@ -196,7 +196,8 @@ def fig5_paper_comparison():
 
 def fig6_pipelining_returns():
     """Diminishing returns of wave pipelining, styled to match the poster's own charts."""
-    teals = ("#a8dcd5", "#3fb5a6", "#0b8073")  # P = 1, 4, 8 (light to dark)
+    # Poster palette (blue #3358c4 = NCCL is left out: every bar here is our code).
+    colors = ("#9e9e99", "#b9821a", "#0a9a92")  # P = 1, 4, 8: gray, gold, teal
     ab = RES / "ablation"
     gen = lambda p: median(load(p)["generated"])
     groups = {  # P -> ms after a 5 ms straggler, 168 MiB, default (NVLink) network
@@ -210,7 +211,7 @@ def fig6_pipelining_returns():
     for i, p in enumerate((1, 4, 8)):
         xs = [x + (i - 1) * w for x in range(len(groups))]
         vals = [g[p] for g in groups.values()]
-        bars = ax.bar(xs, vals, w * 0.92, color=teals[i], label="No pipelining" if p == 1 else f"{p} slices")
+        bars = ax.bar(xs, vals, w * 0.92, color=colors[i], label="No pipelining" if p == 1 else f"{p} slices")
         labels = [f"{v:.2f}" if p == 1 else f"{v:.2f}\n{g[1] / v:.2f}×" for v, g in zip(vals, groups.values())]
         ax.bar_label(bars, labels, padding=3, fontsize=10, color=INK, linespacing=1.15)
     ax.set_xticks(range(len(groups)), list(groups), fontsize=12, fontweight="bold")
