@@ -30,112 +30,118 @@ void gen_stragglar_allreduce_mp(float* d_buffer, float* d_tempbuf,
                                 const int* logicalToPhys, size_t chunkSize) {
   assert(numRanks == 4);
   assert(logicalRank >= 0 && logicalRank < 4);
-  int numBlocks = static_cast<int>(std::min<size_t>((chunkSize + 255) / 256, 4096));
+  size_t off[1], len[1]; int blocks[1];
+  size_t base = chunkSize / 1, rem = chunkSize % 1;
+  for (int s = 0; s < 1; ++s) {
+    off[s] = s * base + (static_cast<size_t>(s) < rem ? s : rem);
+    len[s] = base + (static_cast<size_t>(s) < rem ? 1 : 0);
+    blocks[s] = static_cast<int>(std::min<size_t>((len[s] + 255) / 256, 4096));
+  }
 
-  // round 0
+  // super-step 0
   switch (logicalRank) {
     case 0:
       ncclGroupStart();
-      ncclSend(d_buffer + 0 * chunkSize, chunkSize, ncclFloat, logicalToPhys[3], comm, stream);
-      ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[3], comm, stream);
+      if (len[0]) ncclSend(d_buffer + 0 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[3], comm, stream);
+      if (len[0]) ncclRecv(d_tempbuf + off[0], len[0], ncclFloat, logicalToPhys[3], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 0 * chunkSize, d_tempbuf, chunkSize);
+      if (len[0]) reduce_add_mp<<<blocks[0], 256, 0, stream>>>(d_buffer + 0 * chunkSize + off[0], d_tempbuf + off[0], len[0]);
       break;
     case 3:
       ncclGroupStart();
-      ncclSend(d_buffer + 0 * chunkSize, chunkSize, ncclFloat, logicalToPhys[0], comm, stream);
-      ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[0], comm, stream);
+      if (len[0]) ncclSend(d_buffer + 0 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[0], comm, stream);
+      if (len[0]) ncclRecv(d_tempbuf + off[0], len[0], ncclFloat, logicalToPhys[0], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 0 * chunkSize, d_tempbuf, chunkSize);
+      if (len[0]) reduce_add_mp<<<blocks[0], 256, 0, stream>>>(d_buffer + 0 * chunkSize + off[0], d_tempbuf + off[0], len[0]);
       break;
     default:
       break;
   }
 
-  // round 1
+  // super-step 1
   switch (logicalRank) {
     case 0:
       ncclGroupStart();
-      ncclSend(d_buffer + 0 * chunkSize, chunkSize, ncclFloat, logicalToPhys[2], comm, stream);
+      if (len[0]) ncclSend(d_buffer + 0 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[2], comm, stream);
       ncclGroupEnd();
       break;
     case 1:
       ncclGroupStart();
-      ncclSend(d_buffer + 1 * chunkSize, chunkSize, ncclFloat, logicalToPhys[3], comm, stream);
-      ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[3], comm, stream);
+      if (len[0]) ncclSend(d_buffer + 1 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[3], comm, stream);
+      if (len[0]) ncclRecv(d_tempbuf + off[0], len[0], ncclFloat, logicalToPhys[3], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 1 * chunkSize, d_tempbuf, chunkSize);
+      if (len[0]) reduce_add_mp<<<blocks[0], 256, 0, stream>>>(d_buffer + 1 * chunkSize + off[0], d_tempbuf + off[0], len[0]);
       break;
     case 2:
       ncclGroupStart();
-      ncclRecv(d_buffer + 0 * chunkSize, chunkSize, ncclFloat, logicalToPhys[0], comm, stream);
+      if (len[0]) ncclRecv(d_buffer + 0 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[0], comm, stream);
       ncclGroupEnd();
       break;
     case 3:
       ncclGroupStart();
-      ncclSend(d_buffer + 1 * chunkSize, chunkSize, ncclFloat, logicalToPhys[1], comm, stream);
-      ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[1], comm, stream);
+      if (len[0]) ncclSend(d_buffer + 1 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[1], comm, stream);
+      if (len[0]) ncclRecv(d_tempbuf + off[0], len[0], ncclFloat, logicalToPhys[1], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 1 * chunkSize, d_tempbuf, chunkSize);
+      if (len[0]) reduce_add_mp<<<blocks[0], 256, 0, stream>>>(d_buffer + 1 * chunkSize + off[0], d_tempbuf + off[0], len[0]);
       break;
     default:
       break;
   }
 
-  // round 2
+  // super-step 2
   switch (logicalRank) {
     case 0:
       ncclGroupStart();
-      ncclSend(d_buffer + 0 * chunkSize, chunkSize, ncclFloat, logicalToPhys[1], comm, stream);
-      ncclRecv(d_buffer + 1 * chunkSize, chunkSize, ncclFloat, logicalToPhys[1], comm, stream);
+      if (len[0]) ncclSend(d_buffer + 0 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[1], comm, stream);
+      if (len[0]) ncclRecv(d_buffer + 1 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[1], comm, stream);
       ncclGroupEnd();
       break;
     case 1:
       ncclGroupStart();
-      ncclSend(d_buffer + 1 * chunkSize, chunkSize, ncclFloat, logicalToPhys[0], comm, stream);
-      ncclRecv(d_buffer + 0 * chunkSize, chunkSize, ncclFloat, logicalToPhys[0], comm, stream);
+      if (len[0]) ncclSend(d_buffer + 1 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[0], comm, stream);
+      if (len[0]) ncclRecv(d_buffer + 0 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[0], comm, stream);
       ncclGroupEnd();
       break;
     case 2:
       ncclGroupStart();
-      ncclSend(d_buffer + 2 * chunkSize, chunkSize, ncclFloat, logicalToPhys[3], comm, stream);
-      ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[3], comm, stream);
+      if (len[0]) ncclSend(d_buffer + 2 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[3], comm, stream);
+      if (len[0]) ncclRecv(d_tempbuf + off[0], len[0], ncclFloat, logicalToPhys[3], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 2 * chunkSize, d_tempbuf, chunkSize);
+      if (len[0]) reduce_add_mp<<<blocks[0], 256, 0, stream>>>(d_buffer + 2 * chunkSize + off[0], d_tempbuf + off[0], len[0]);
       break;
     case 3:
       ncclGroupStart();
-      ncclSend(d_buffer + 2 * chunkSize, chunkSize, ncclFloat, logicalToPhys[2], comm, stream);
-      ncclRecv(d_tempbuf, chunkSize, ncclFloat, logicalToPhys[2], comm, stream);
+      if (len[0]) ncclSend(d_buffer + 2 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[2], comm, stream);
+      if (len[0]) ncclRecv(d_tempbuf + off[0], len[0], ncclFloat, logicalToPhys[2], comm, stream);
       ncclGroupEnd();
-      reduce_add_mp<<<numBlocks, 256, 0, stream>>>(d_buffer + 2 * chunkSize, d_tempbuf, chunkSize);
+      if (len[0]) reduce_add_mp<<<blocks[0], 256, 0, stream>>>(d_buffer + 2 * chunkSize + off[0], d_tempbuf + off[0], len[0]);
       break;
     default:
       break;
   }
 
-  // round 3
+  // super-step 3
   switch (logicalRank) {
     case 0:
       ncclGroupStart();
-      ncclSend(d_buffer + 1 * chunkSize, chunkSize, ncclFloat, logicalToPhys[2], comm, stream);
-      ncclRecv(d_buffer + 2 * chunkSize, chunkSize, ncclFloat, logicalToPhys[2], comm, stream);
+      if (len[0]) ncclSend(d_buffer + 1 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[2], comm, stream);
+      if (len[0]) ncclRecv(d_buffer + 2 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[2], comm, stream);
       ncclGroupEnd();
       break;
     case 1:
       ncclGroupStart();
-      ncclRecv(d_buffer + 2 * chunkSize, chunkSize, ncclFloat, logicalToPhys[3], comm, stream);
+      if (len[0]) ncclRecv(d_buffer + 2 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[3], comm, stream);
       ncclGroupEnd();
       break;
     case 2:
       ncclGroupStart();
-      ncclSend(d_buffer + 2 * chunkSize, chunkSize, ncclFloat, logicalToPhys[0], comm, stream);
-      ncclRecv(d_buffer + 1 * chunkSize, chunkSize, ncclFloat, logicalToPhys[0], comm, stream);
+      if (len[0]) ncclSend(d_buffer + 2 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[0], comm, stream);
+      if (len[0]) ncclRecv(d_buffer + 1 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[0], comm, stream);
       ncclGroupEnd();
       break;
     case 3:
       ncclGroupStart();
-      ncclSend(d_buffer + 2 * chunkSize, chunkSize, ncclFloat, logicalToPhys[1], comm, stream);
+      if (len[0]) ncclSend(d_buffer + 2 * chunkSize + off[0], len[0], ncclFloat, logicalToPhys[1], comm, stream);
       ncclGroupEnd();
       break;
     default:

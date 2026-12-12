@@ -126,7 +126,7 @@ class MultiProcessCodegenTests(unittest.TestCase):
 
     def test_fused_p2p_n4(self):
         p2p_re = re.compile(
-            r"p2p_(exchange_add|add|copy)<<<.*>>>\(d_buffers\[(\d+)\] \+ (\d+) \* chunkSize \+ off\[(\d+)\], "
+            r"(p2p_exchange_add|reduce_add_mp|p2p_copy)<<<.*>>>\(d_buffers\[(\d+)\] \+ (\d+) \* chunkSize \+ off\[(\d+)\], "
             r"d_buffers\[(\d+)\] \+ (\d+) \* chunkSize \+ off\[(\d+)\]"
         )
         with tempfile.TemporaryDirectory() as tmp:
@@ -150,10 +150,10 @@ class MultiProcessCodegenTests(unittest.TestCase):
                     kind, a, ca, sa, b, cb, sb = m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5)), int(m.group(6)), int(m.group(7))
                     self.assertEqual((ca, sa), (cb, sb))
                     st, ln = ca * chunk + offs[sa], lens[sa]
-                    if kind == "exchange_add":
+                    if kind == "p2p_exchange_add":
                         s_vals = [x + y for x, y in zip(bufs[a][st : st + ln], bufs[b][st : st + ln])]
                         bufs[a][st : st + ln], bufs[b][st : st + ln] = s_vals[:], s_vals[:]
-                    elif kind == "add":
+                    elif kind == "reduce_add_mp":
                         bufs[a][st : st + ln] = [x + y for x, y in zip(bufs[a][st : st + ln], bufs[b][st : st + ln])]
                     else:
                         bufs[a][st : st + ln] = bufs[b][st : st + ln][:]
