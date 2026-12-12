@@ -2,7 +2,7 @@
 
 CS 5470 final project, Team 31 (Chesterjesters): Wyatt Sell, David Valarezo, Nathnael Tesfaw, Aneesh Naresh, Tyler Forstrom.
 Advisor: Arjun Devraj. Finished with the final poster session on Dec 7, 2026.
-Poster: [CS 5470 Final Poster.pdf](<CS 5470 Final Poster.pdf>).
+Poster: [docs/CS 5470 Final Poster.pdf](<docs/CS 5470 Final Poster.pdf>).
 
 ## The problem
 
@@ -94,8 +94,7 @@ Poster figures: `results/final-plots/`. Midpoint results (4 GPUs, single process
 | `scripts/` | Perlmutter environment, Slurm jobs and sweeps |
 | `stragglar/` | Copy of the [upstream StragglAR repo](https://github.com/arjundevraj/stragglar) (Nov 2, 2026) with one fix to `synthesizer_pow2.py` for n=4. We use `synthesizer_pow2.py` and `allreduce_4GPU.cu` |
 | `results/` | Raw logs, metadata, summaries and figures for every number above |
-| `CS 5470 Final Poster.pdf` | Final poster |
-| `proposal.tex`, `proposal.pdf` | Project proposal |
+| `docs/` | Final poster (`CS 5470 Final Poster.pdf`) and project proposal (`proposal.pdf`, `proposal.tex`) |
 
 ## Running it
 
