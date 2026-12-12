@@ -9,18 +9,7 @@ LDFLAGS  := -L$(NCCL_HOME)/lib
 LDLIBS   := -lnccl
 SRC_DIR  := stragglar/stragglar
 
-all: build/allreduce4 build/allreduce8 build/mp_sendrecv
-
-build/allreduce4: $(SRC_DIR)/allreduce_4GPU.cu
-build/allreduce8: $(SRC_DIR)/allreduce_8GPU.cu
-
-build/allreduce4 build/allreduce8:
-	@mkdir -p build
-	$(NVCC) $(CXXFLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS)
-
-build/mp_sendrecv: tests/mp_sendrecv.cu
-	@mkdir -p build
-	$(NVCC) $(CXXFLAGS) -I$(MPICH_DIR)/include -o $@ $< $(LDFLAGS) -L$(MPICH_DIR)/lib -lmpi_gnu $(LDLIBS)
+all: harness harness-mp
 
 clean:
 	rm -rf build
@@ -82,7 +71,7 @@ build/harness4_p2p_p%: harness/allreduce.cu harness/handwritten.cu harness/commo
 harness4-p2p: build/harness4_p2p_p1 build/harness4_p2p_p4
 .PHONY: harness4-p2p
 
-# Two-straggler (k=2) interleaved 8-GPU harness (FINAL_PLAN Item 4 Phase 2).
+# Two-straggler (k=2) interleaved 8-GPU harness (see TWO_STRAGGLERS.md).
 gen/gen_n8_k2_mp.cu: compiler/codegen.py ir/k2/n8_interleaved.json
 	python3 compiler/codegen.py --mp ir/k2/n8_interleaved.json $@
 
@@ -93,7 +82,7 @@ build/harness_mp8_k2: harness/mp_allreduce.cu harness/generated_mp.cu harness/co
 harness-k2: build/harness_mp8 build/harness_mp8_k2
 .PHONY: harness-k2
 
-# Shared library for Item 5 PyTorch ResNet-50 training benchmark (ctypes, no MPI needed).
+# Shared library for the PyTorch training benchmark (ctypes, no MPI needed).
 # -arch=sm_80 emits native A100 SASS so PyTorch's CUDA runtime never has to JIT CUDA 13.2 PTX.
 build/libstragglar_mp8.so: train/stragglar_ext.cu gen/gen_n8_mp.cu gen/gen_stragglar_mp.h
 	@mkdir -p build

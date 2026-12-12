@@ -22,7 +22,7 @@ In every round, the GPUs that still have a free send or receive copy finished
 chunks to GPUs that lack them ("write" ops). Which copies to make is chosen by
 a maximum matching with random tie-breaks; we try --tries seeds and keep the
 schedule with the fewest rounds (ties: best predicted finish time, see
-compiler/timing_k2.py). The result is checked with compiler/simulate_k2.py.
+compiler/timing_k2.py). The result is checked with compiler/simulate.py.
 """
 import argparse
 import json
@@ -31,7 +31,7 @@ import re
 import sys
 from pathlib import Path
 
-from simulate_k2 import simulate
+from simulate import simulate
 from timing_k2 import run_timed
 
 STRATEGIES = ("sequential", "interleaved")

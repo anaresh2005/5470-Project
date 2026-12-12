@@ -14,7 +14,7 @@ The `GPU k chunks [...]` lines show which finished chunks each GPU holds after t
 
 ## IR (output)
 
-Generate with `python3 compiler/parser.py schedules/n<n>.txt ir/n<n>.json`; check with `python3 compiler/simulate.py ir/n<n>.json`.
+Generate with `python3 compiler/parser.py schedules/n<n>.txt ir/n<n>.json`; check with `python3 compiler/simulate.py ir/n<n>.json` (add `--trace` to see every round).
 
 ```json
 {

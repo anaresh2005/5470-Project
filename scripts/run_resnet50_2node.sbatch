@@ -1,5 +1,5 @@
 #!/bin/bash
-# Item 5: 8-GPU (2-node) ResNet-50 training benchmark (stock NCCL vs. compiled StragglAR).
+# 8-GPU (2-node) ResNet-50 training benchmark (stock NCCL vs. compiled StragglAR).
 # Uses NCCL_P2P_DISABLE=1 NCCL_SHM_DISABLE=1 by default to emulate an 8-node 1-port Slingshot cluster.
 #SBATCH -A m4999_g
 #SBATCH -C gpu&hbm40g

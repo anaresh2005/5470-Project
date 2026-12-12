@@ -1,5 +1,5 @@
 #!/bin/bash
-# Item 4 Phase 2: Two-straggler 8-GPU (2-node) comparison on Perlmutter.
+# Two-straggler 8-GPU (2-node) comparison on Perlmutter.
 # Compares ncclAllReduce, existing 1-straggler StragglAR (one-late & one-early),
 # and Tyler's 2-straggler interleaved schedule across simultaneous & staggered delays.
 # Supports NCCL_P2P_DISABLE=1,NCCL_SHM_DISABLE=1 via --export for 1-port Slingshot runs.

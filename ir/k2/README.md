@@ -4,7 +4,7 @@ Same format as [the single-straggler IR](../README.md), with two late GPUs inste
 Background and results: [TWO_STRAGGLERS.md](../../TWO_STRAGGLERS.md).
 
 Generate with `python3 compiler/synth_k2.py <strategy> <n> ir/k2/n<n>_<strategy>.json`;
-check with `python3 compiler/simulate_k2.py ir/k2/*.json` (add `--trace` to see every round).
+check with `python3 compiler/simulate.py ir/k2/*.json` (add `--trace` to see every round).
 
 ```json
 {

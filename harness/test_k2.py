@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "compiler"))
 
-from simulate_k2 import simulate, stragglers_of  # noqa: E402
+from simulate import simulate, stragglers_of  # noqa: E402
 from synth_k2 import synthesize  # noqa: E402
 from timing_k2 import Model, finish_times, load_irs, run_timed  # noqa: E402
 from test_contract import pattern  # noqa: E402
@@ -84,12 +84,12 @@ def mutate(ir, rng):
 
 
 class SimulatorTests(unittest.TestCase):
-    def test_single_straggler_irs_agree_with_simulate_py(self):
+    def test_single_straggler_irs_pass(self):
         for path in ONE:
             with self.subTest(ir=path.name):
                 self.assertIsNone(simulate(load(path)))
-                old = run_script("compiler/simulate.py", str(path.relative_to(ROOT)))
-                self.assertEqual(old.returncode, 0, old.stdout)
+                cli = run_script("compiler/simulate.py", str(path.relative_to(ROOT)))
+                self.assertEqual(cli.returncode, 0, cli.stdout)
 
     def test_two_straggler_irs_pass(self):
         self.assertEqual(len(TWO), len(ROUNDS))

@@ -1,4 +1,4 @@
-# Two late GPUs (FINAL_PLAN Item 4)
+# Two late GPUs
 
 Owner: Tyler. Status: **Phase 1 (CPU only) done.** Nothing here has run on a GPU yet, so every time
 below is a model prediction, not a measurement. Phase 2 is the Perlmutter run.
@@ -73,7 +73,7 @@ round 2   every GPU sends its finished chunk to a GPU that lacks it          eve
 ```
 
 For more GPUs the same two rounds repeat for chunks (2,3), (4,5), ... while the other GPUs copy finished
-chunks. `python3 compiler/simulate_k2.py --trace ir/k2/n8_interleaved.json` prints every round.
+chunks. `python3 compiler/simulate.py --trace ir/k2/n8_interleaved.json` prints every round.
 
 | GPUs | Schedule | Chunks | Rounds | Transfers |
 |---|---|---|---|---|
@@ -131,7 +131,7 @@ difference between delay 0 and delay 20. 168 MiB per GPU, ms after the last arri
 | 8 GPUs, 2 nodes (`mp8-20261130T012955Z`) | 4.1 | 16.2 | 11.9 | 13.8 | 2.4 ms |
 | 4 GPUs, 1 node (`mp4-20261130T012740Z`) | 1.3 | 4.7 | 3.7 | 4.1 | 0.7 ms |
 
-For the two cases in FINAL_PLAN on 8 GPUs: delays 5 and 5 ms give 21.2 ms (existing) against 18.8 ms
+For the two planned cases on 8 GPUs: delays 5 and 5 ms give 21.2 ms (existing) against 18.8 ms
 (interleaved); delays 2 and 5 ms give 18.2 ms against 18.8 ms, because a 3 ms gap is past the crossover.
 
 Read this with care. `ncclAllReduce` is still far ahead, exactly as in our one-straggler results: on
@@ -142,10 +142,10 @@ round.
 
 ## How it is checked
 
-`compiler/simulate_k2.py` does what `simulate.py` does: each chunk is the set of GPUs summed into it;
+`compiler/simulate.py` tracks each chunk as the set of GPUs summed into it;
 adding a GPU twice fails; a rank sending or receiving twice in a round fails; every GPU must end with
-all `n` GPUs in every chunk. It reads both IR versions, and agrees with `simulate.py` on `ir/n*.json`.
-One extra check: a GPU may not send a chunk in the round a `write` overwrites it, because the real
+all `n` GPUs in every chunk. It reads both IR versions.
+It also checks that a GPU may not send a chunk in the round a `write` overwrites it, because the real
 `ncclSend` would read the buffer while `ncclRecv` writes it.
 
 `harness/test_k2.py` (13 tests, no GPU):
@@ -163,16 +163,16 @@ One extra check: a GPU may not send a chunk in the round a `write` overwrites it
 
 ```bash
 python3 compiler/synth_k2.py interleaved 8 ir/k2/n8_interleaved.json   # make a schedule
-python3 compiler/simulate_k2.py ir/k2/*.json                           # check them
-python3 compiler/simulate_k2.py --trace ir/k2/n4_interleaved.json      # see every round
+python3 compiler/simulate.py ir/k2/*.json                           # check them
+python3 compiler/simulate.py --trace ir/k2/n4_interleaved.json      # see every round
 python3 compiler/timing_k2.py --n 8                                    # model, buffer-times
 python3 compiler/timing_k2.py --n 8 --calibrate results/mp8-20261130T012955Z/summary/summary.csv \
     --bytes 176160768 --delays 5,5 2,5                                 # model, ms
 python3 -m unittest discover -s harness -p 'test_*.py' -v              # all host tests
 ```
 
-Files: `compiler/simulate_k2.py`, `compiler/synth_k2.py`, `compiler/timing_k2.py`, `harness/test_k2.py`,
-`ir/k2/` ([IR spec](ir/k2/README.md)), `results/k2-model/` (tables, CSVs, plots). No existing file changed.
+Files: `compiler/simulate.py`, `compiler/synth_k2.py`, `compiler/timing_k2.py`, `harness/test_k2.py`,
+`ir/k2/` ([IR spec](ir/k2/README.md)), `results/k2-model/` (tables, CSVs, plots).
 
 ## Questions to expect at the poster
 
@@ -207,7 +207,7 @@ Files: `compiler/simulate_k2.py`, `compiler/synth_k2.py`, `compiler/timing_k2.py
 2. Baseline for Question 1 needs only that second delay; the schedule and communicators stay as they are.
 3. Two-straggler mode: `fast_comm` over `n-2` ranks, `chunk = count / (n-2)` (bytes divisible by
    `4(n-2)`; all four sweep sizes are), generated code from `ir/k2/n8_interleaved.json`.
-4. Runs: delays (5,5) and (2,5) from FINAL_PLAN, plus a gap sweep around the predicted 2.4 ms
+4. Runs: delays (5,5) and (2,5) from the plan, plus a gap sweep around the predicted 2.4 ms
    crossover, for `ncclAllReduce`, existing with each labelling, and interleaved.
 
 AI assistance: Claude helped implement, test and document this work.

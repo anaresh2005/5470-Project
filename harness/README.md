@@ -11,7 +11,6 @@ On Perlmutter, from the repo root:
 ```bash
 source scripts/env.sh
 make harness
-sbatch --export=ALL,BIN=build/harness4 scripts/run_1node.sbatch 12582912 all 10 1
 sbatch scripts/run_harness.sbatch  # full sweep
 ```
 
@@ -53,8 +52,7 @@ accuracy for arbitrary real-valued reductions.
 ## Results and checks
 
 ```bash
-python3 harness/report.py results/gpu-*/b*.log --out results/summary --plots
-python3 harness/poster.py results/summary/summary.csv results/summary/poster_results.pdf
+python3 harness/report.py results/gpu-*/b*.log --out results/summary
 python3 -m unittest discover -s harness -p 'test_*.py' -v
 c++ -std=c++17 harness/test_validation.cpp -o /tmp/test_validation
 /tmp/test_validation
@@ -63,8 +61,8 @@ python3 compiler/simulate.py ir/n4.json ir/n8.json ir/n16.json
 
 Reports include raw samples, min/median/max latency, paired speedups and maximum
 error. Speedup is the median of `NCCL_ms / candidate_ms` for matching iterations
-in the same case. Incomplete logs are rejected. Select one sweep for plots and
-the 14 x 10 inch panel. Plots need matplotlib; the panel needs reportlab.
+in the same case. Incomplete logs are rejected. Poster figures come from
+`harness/final_plots.py` (needs matplotlib).
 
 Measured results and job evidence: [results/README.md](../results/README.md).
 The host tests alone do not establish GPU correctness or performance.
