@@ -38,7 +38,7 @@ StragglAR schedule ──> parser ──> IR (JSON) ──> simulator (CPU check
 Beyond the original brief, we also built:
 - **Straggler remap.** Any GPU can be the late one.
 - **Topology-aware rank placement** for 2 nodes, which cuts cross-node transfers in the 8-GPU schedule from 37 to 21.
-- **Two-straggler schedules** by Tyler Forstrom (`compiler/synth_k2.py`, see [TWO_STRAGGLERS.md](TWO_STRAGGLERS.md)).
+- **Two-straggler schedules** by Tyler Forstrom (`compiler/synth_k2.py`, see [docs/two-stragglers.md](docs/two-stragglers.md)).
 - **A PyTorch training benchmark** (`train/`).
 
 ## Results

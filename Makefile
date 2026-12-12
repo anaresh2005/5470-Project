@@ -71,7 +71,7 @@ build/harness4_p2p_p%: harness/allreduce.cu harness/handwritten.cu harness/commo
 harness4-p2p: build/harness4_p2p_p1 build/harness4_p2p_p4
 .PHONY: harness4-p2p
 
-# Two-straggler (k=2) interleaved 8-GPU harness (see TWO_STRAGGLERS.md).
+# Two-straggler (k=2) interleaved 8-GPU harness (see docs/two-stragglers.md).
 gen/gen_n8_k2_mp.cu: compiler/codegen.py ir/k2/n8_interleaved.json
 	python3 compiler/codegen.py --mp ir/k2/n8_interleaved.json $@
 

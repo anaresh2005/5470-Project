@@ -25,7 +25,7 @@ A **buffer-time** is the time to push one GPU's whole buffer over one link. All 
 they do not depend on buffer size. Times are counted from when the last GPU arrives, like `post_delay_ms`
 in our sweeps.
 
-![model, 8 GPUs](results/k2-model/n8_model.png)
+![model, 8 GPUs](../results/k2-model/n8_model.png)
 
 ## Background in five lines
 
@@ -172,7 +172,7 @@ python3 -m unittest discover -s harness -p 'test_*.py' -v              # all hos
 ```
 
 Files: `compiler/simulate.py`, `compiler/synth_k2.py`, `compiler/timing_k2.py`, `harness/test_k2.py`,
-`ir/k2/` ([IR spec](ir/k2/README.md)), `results/k2-model/` (tables, CSVs, plots).
+`ir/k2/` ([IR spec](../ir/k2/README.md)), `results/k2-model/` (tables, CSVs, plots).
 
 ## Questions to expect at the poster
 

@@ -173,7 +173,7 @@ class SynthesizerTests(unittest.TestCase):
 
 
 class TimingModelTests(unittest.TestCase):
-    """The numbers quoted in TWO_STRAGGLERS.md, in buffer-times after the last arrival."""
+    """The numbers quoted in docs/two-stragglers.md, in buffer-times after the last arrival."""
 
     def predict(self, n, gap):
         model = Model("buffer-times", lambda nbytes: nbytes)

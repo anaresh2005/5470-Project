@@ -1,7 +1,7 @@
 # Two late GPUs: model output
 
 **These are predictions from `compiler/timing_k2.py`, not GPU measurements.** Nothing in this folder
-ran on Perlmutter. What the columns mean and how to read them: [TWO_STRAGGLERS.md](../../TWO_STRAGGLERS.md).
+ran on Perlmutter. What the columns mean and how to read them: [docs/two-stragglers.md](../../docs/two-stragglers.md).
 
 | Files | What | Command |
 |---|---|---|
