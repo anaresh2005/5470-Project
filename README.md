@@ -107,7 +107,8 @@ python3 compiler/simulate.py ir/n*.json ir/k2/*.json
 c++ -std=c++17 harness/test_validation.cpp -o /tmp/test_validation && /tmp/test_validation
 ```
 
-On Perlmutter (access and setup: [PERLMUTTER.md](PERLMUTTER.md)):
+On Perlmutter, from a clone of this repo. GPU jobs use the `m4999_g` account, and the scripts use the
+`debug` queue (jobs up to 30 minutes):
 
 ```bash
 source scripts/env.sh
@@ -117,5 +118,6 @@ sbatch scripts/run_k2_2node.sbatch        # two-straggler comparison
 sbatch scripts/run_train_2node.sbatch     # training benchmark (MODEL=vit_b_16 by default)
 ```
 
+`logs/` is gitignored, so copy any log behind a reported number into `results/`.
 Harness options and the measurement method: [harness/README.md](harness/README.md).
 To regenerate the poster figures: `python3 harness/final_plots.py` (needs matplotlib).

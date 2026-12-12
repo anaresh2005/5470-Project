@@ -1,7 +1,7 @@
 # Two late GPUs
 
-Owner: Tyler. Status: **Phase 1 (CPU only) done.** Nothing here has run on a GPU yet, so every time
-below is a model prediction, not a measurement. Phase 2 is the Perlmutter run.
+Owner: Tyler. Status: **done.** The sections up to "Limits" are CPU model predictions, written before
+the GPU runs; the measured results are in [Measured on Perlmutter](#measured-on-perlmutter).
 
 ## Short version
 
@@ -120,7 +120,7 @@ runs the way the harness runs it: each GPU has all its rounds queued on its stre
 them in order, so a transfer starts when both ends have reached that round. Rounds are an order, not a
 clock, which is why sequential takes 12 rounds' worth of time, not 14, when both stragglers are present.
 
-### What to expect on Perlmutter
+### What to expect on Perlmutter (predicted before the runs)
 
 Same model, but with costs read from our own sweeps (`--calibrate`): the cost of one round from the
 generated schedule at delay 20 ms, `ncclAllReduce` from the same runs, and the ReduceScatter from the
@@ -177,8 +177,8 @@ Files: `compiler/simulate.py`, `compiler/synth_k2.py`, `compiler/timing_k2.py`, 
 ## Questions to expect at the poster
 
 - **Does it beat `ncclAllReduce`?** In the model, yes from 8 GPUs up (1.50 against 1.75 buffer-times).
-  With the costs we measured, no (13.8 ms against 4.1 ms): our generated rounds are slow, the same
-  gap as in the one-straggler results.
+  Measured on the default network, no (13.3 ms against 4.3 ms): our generated rounds are slow, the same
+  gap as in the one-straggler results. On emulated 1-port Slingshot, yes (14.1 against 18.0 ms).
 - **Why not just run StragglAR twice?** That is the sequential schedule: 12 rounds' worth of time
   against 9 when both late GPUs are present.
 - **How do you know it is correct?** The simulator, the same schedules run on real numbers, and the
@@ -192,7 +192,6 @@ Files: `compiler/simulate.py`, `compiler/synth_k2.py`, `compiler/timing_k2.py`, 
 
 ## Limits
 
-- CPU only. No timing here is measured.
 - The model assumes equal links and that we know which GPUs are late. Picking between interleaved and
   the existing schedule also needs a guess of the gap. Interleaved is the safer default: its worst case
   is 1.50 buffer-times for 8 GPUs, the existing path's is 2.14.
@@ -200,14 +199,29 @@ Files: `compiler/simulate.py`, `compiler/synth_k2.py`, `compiler/timing_k2.py`, 
 - The copies of finished chunks are found by random search (2,000 seeds, shortest schedule kept), not
   by a closed-form rule like the upstream synthesizer's.
 
-## Phase 2 (GPU), not started
+## Measured on Perlmutter
 
-1. `harness/mp_allreduce.cu`: take two slow ranks and two delays. Map on-time ranks to logical
-   `0..n-3`, first late GPU to `n-2`, second to `n-1`. Sleep kernel on both.
-2. Baseline for Question 1 needs only that second delay; the schedule and communicators stay as they are.
-3. Two-straggler mode: `fast_comm` over `n-2` ranks, `chunk = count / (n-2)` (bytes divisible by
-   `4(n-2)`; all four sweep sizes are), generated code from `ir/k2/n8_interleaved.json`.
-4. Runs: delays (5,5) and (2,5) from the plan, plus a gap sweep around the predicted 2.4 ms
-   crossover, for `ncclAllReduce`, existing with each labelling, and interleaved.
+8 GPUs on 2 nodes, 168 MiB per GPU, ranks 6 and 7 late, median of 10 runs, ms after the last arrival.
+Every run matched `ncclAllReduce` on every GPU. Run with `scripts/run_k2_2node.sbatch`; logs in
+`results/k2-default/` (NVLink + multi-NIC Slingshot) and `results/k2-slingshot/` (emulated 1-port
+Slingshot: NCCL P2P/SHM off). "One-straggler" labels rank 7 as the straggler.
+
+| Late GPUs arrive at | Default: NCCL | One-straggler | Two-straggler | Slingshot: NCCL | One-straggler | Two-straggler |
+|---|---|---|---|---|---|---|
+| 20 and 20 ms (together) | 4.32 | 16.32 | 13.29 | 17.99 | 21.50 | 14.13 |
+| 15 and 20 ms | 4.23 | 12.30 | 13.15 | 17.64 | 16.93 | 14.12 |
+| 10 and 20 ms | 4.28 | 12.20 | 13.18 | 17.60 | 12.47 | 14.01 |
+| 0 and 20 ms | 4.30 | 12.21 | 13.25 | 17.43 | 12.62 | 14.22 |
+| 20 and 15 ms (earlier GPU labelled) | 4.24 | 16.55 | 12.97 | 17.32 | 21.11 | 14.27 |
+
+- **The model held up.** On the default network it predicted 4.1 (NCCL), 16.2 (one-straggler, together),
+  11.9 (one-straggler, far apart) and 13.8 ms (interleaved); measured: 4.3, 16.3, 12.2 and 13.3 ms.
+- **Interleaved does not care about the gap or the order**: 13.0–13.3 ms (default) and 14.0–14.3 ms
+  (Slingshot) in every case. The one-straggler schedule ranges from 12.2 to 21.5 ms.
+- **Together, interleaved beats the one-straggler schedule on both networks.** Past the crossover, the
+  one-straggler schedule (later GPU labelled) is faster: from a 5 ms gap on the default network (predicted crossover 2.4 ms), and from
+  10 ms on Slingshot. Labelling the earlier GPU (last row) makes it as slow as the together case.
+- **Against `ncclAllReduce`**: slower on the default network, like the one-straggler results; on
+  emulated 1-port Slingshot, 14.1 against 18.0 ms when both arrive together (1.27×).
 
 AI assistance: Claude helped implement, test and document this work.
