@@ -177,7 +177,7 @@ int main(int argc, char** argv) try {
     NCCL(ncclCommDestroy(comms[r]));
     if (r < 3) NCCL(ncclCommDestroy(subcomms[r]));
     CUDA(cudaStreamDestroy(streams[r]));
-    std::printf("Rank %d, done\n", r); // Nathnael's existing launcher contract.
+    std::printf("Rank %d, done\n", r); // Output format of the removed run_1node.sbatch launcher.
   }
   std::printf("PASS: every sample on all four ranks matches ncclAllReduce\n");
   return 0;

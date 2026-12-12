@@ -1,6 +1,6 @@
-"""ResNet-50 multi-GPU training benchmark (stock NCCL vs. compiled StragglAR).
+"""Multi-GPU training benchmark (stock NCCL vs. compiled StragglAR); --model picks the network.
 
-Runs identical ResNet-50 forward + backward + gradient-sync + SGD steps across
+Runs identical forward + backward + gradient-sync + SGD steps across
 8 GPUs (2 Perlmutter nodes), injecting a straggler stall on one rank's backward
 pass. Uses a single flattened float32 gradient buffer synced via libstragglar_mp8.so.
 """

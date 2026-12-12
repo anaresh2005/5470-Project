@@ -1,5 +1,5 @@
 #!/bin/bash
-# 8-GPU (2-node) ResNet-50 training benchmark (stock NCCL vs. compiled StragglAR).
+# 8-GPU (2-node) training benchmark (MODEL=vit_b_16 by default) (stock NCCL vs. compiled StragglAR).
 # Uses NCCL_P2P_DISABLE=1 NCCL_SHM_DISABLE=1 by default to emulate an 8-node 1-port Slingshot cluster.
 #SBATCH -A m4999_g
 #SBATCH -C gpu&hbm40g
@@ -9,7 +9,7 @@
 #SBATCH -c 32
 #SBATCH --gpus-per-node=4
 #SBATCH -t 00:15:00
-#SBATCH -J resnet50_mp8
+#SBATCH -J train_mp8
 #SBATCH -o logs/%x-%j.out
 set -euo pipefail
 
@@ -29,7 +29,7 @@ mkdir -p "$OUT"
 { date -u; git rev-parse HEAD; echo "MODEL=$MODEL"; env | sort | grep -E '^(NCCL_|SLURM_JOB_|MASTER_)'; } > "$OUT/metadata.txt"
 
 for delay in ${DELAYS:-0 30}; do
-  srun --gpu-bind=none --cpu-bind=cores python3 train/bench_resnet50.py \
+  srun --gpu-bind=none --cpu-bind=cores python3 train/bench_train.py \
     --model "$MODEL" --batch-size "${BATCH_SIZE:-32}" --steps "${STEPS:-15}" --warmups "${WARMUPS:-5}" \
     --delay-ms "$delay" --slow-rank "${SLOW_RANK:-7}" | tee "$OUT/d${delay}.log"
 done

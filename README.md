@@ -114,7 +114,7 @@ source scripts/env.sh
 make harness harness-mp            # 4-GPU single-process and 4/8-GPU multi-process harnesses
 sbatch scripts/run_sweep_mp8.sbatch       # 8-GPU, 2-node sweep -> results/mp8-<time>/
 sbatch scripts/run_k2_2node.sbatch        # two-straggler comparison
-sbatch scripts/run_resnet50_2node.sbatch  # training benchmark (MODEL=vit_b_16 by default)
+sbatch scripts/run_train_2node.sbatch     # training benchmark (MODEL=vit_b_16 by default)
 ```
 
 Harness options and the measurement method: [harness/README.md](harness/README.md).
