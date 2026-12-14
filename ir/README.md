@@ -33,8 +33,8 @@ Generate with `python3 compiler/parser.py schedules/n<n>.txt ir/n<n>.json`; chec
 
 - **Chunks.** Each buffer is split into `n - 1` chunks; chunk `c` starts at `c * chunkSize`.
 - **Starting state.** Before round 0, ranks `0..n-2` run a ReduceScatter among themselves, so rank `r` holds chunk `r` summed over every GPU except the straggler.
-- **Ops.** Each op is one transfer: an `ncclSend` on `src` and an `ncclRecv` on `dst`.
+- **Ops.** Each op is one `ncclSend` on `src` and one `ncclRecv` on `dst`.
   - `add`: `dst[chunk] += src[chunk]`. Receive into a scratch buffer, then `reduce_add`. Only used for exchanges with the straggler.
   - `write`: `dst[chunk] = src[chunk]`. Receive straight into the buffer. Only used for chunks that are already fully summed.
-- **Rounds.** Each round is one `ncclGroupStart`/`ncclGroupEnd` block. All ops read values from the start of the round, and each rank sends at most once and receives at most once per round, so one scratch buffer per GPU is enough.
-- **Straggler.** Always `n - 1` for now; the straggler remap will change it.
+- **Rounds.** Each round is one `ncclGroupStart`/`ncclGroupEnd` block. Ops read values from the start of the round, and each rank sends and receives at most once per round, so one scratch buffer per GPU is enough.
+- **Straggler.** Always `n - 1`. The harness remaps whichever GPU is late to rank `n - 1`.

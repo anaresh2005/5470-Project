@@ -25,19 +25,17 @@ check with `python3 compiler/simulate.py ir/k2/*.json` (add `--trace` to see eve
 
 What changes from version 1:
 
-- **Stragglers.** `"stragglers": [n-2, n-1]` replaces `"straggler": n-1`. They are always the last two
-  ranks, listed in the order they are expected to arrive. Ranks `0..n-3` are on time.
+- **Stragglers.** `"stragglers": [n-2, n-1]` replaces `"straggler": n-1`: the last two ranks, in
+  expected arrival order. Ranks `0..n-3` are on time.
 - **Chunks.** Each buffer is split into `n - 2` chunks (`"chunks"`), not `n - 1`.
 - **Starting state.** Before round 0, ranks `0..n-3` run a ReduceScatter among themselves, so rank `r`
   holds chunk `r` summed over the on-time GPUs. Neither straggler is in that sum.
-- **One-way add.** A straggler may send its chunk to rank `r` without getting anything back:
-  a single `add` op, where version 1 always has the pair of `add` ops of a StragglerMatching.
-  Rank `r` then holds the on-time sum plus that one straggler.
+- **One-way add.** A straggler can send a chunk to rank `r` as a single `add` op, with nothing sent
+  back (version 1 always pairs `add` ops). Rank `r` then holds the on-time sum plus that straggler.
 
-Unchanged: `add` and `write` mean the same thing, `write` is only used for chunks that are fully summed
-(all `n` GPUs), every op in a round reads the values from the start of the round, and each rank sends at
-most once and receives at most once per round. `compiler/codegen.py --mp` accepts these files as they are;
-the caller passes `chunkSize = count / (n - 2)`.
+Unchanged: `add` and `write` mean the same thing, `write` is only used for fully summed chunks, ops
+read values from the start of the round, and each rank sends and receives at most once per round.
+`compiler/codegen.py --mp` accepts these files unchanged; the caller passes `chunkSize = count / (n - 2)`.
 
 ## Files
 
