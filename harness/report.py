@@ -1,4 +1,4 @@
-"""Summarize completed harness logs; never infer a GPU result from CPU checks."""
+"""Summarize completed harness logs."""
 import argparse
 import csv
 import math

@@ -1,4 +1,4 @@
-"""Generate the 5 final CS 5470 poster figures (PNG + PDF) from committed Perlmutter results.
+"""Make the poster figures (PNG + PDF) from the saved Perlmutter results.
 
 Bars are the median of the timed iterations; every case has a straggler.
 Run: uv run --with matplotlib python harness/final_plots.py
@@ -15,7 +15,7 @@ RES = ROOT / "results"
 OUT = RES / "final-plots"
 MIB168 = 176160768
 
-# Blue/orange/aqua are validated colorblind-safe.
+# Colorblind-safe palette.
 C_NCCL, C_GEN, C_K2, C_REF = "#2a78d6", "#eb6834", "#1baf7a", "#a3a19a"
 C_LIGHT = "#f5b59a"
 C_PAPER = "#6250d6"
